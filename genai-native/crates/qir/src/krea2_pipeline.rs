@@ -619,7 +619,9 @@ impl Krea2Pipeline {
         let t0 = Instant::now();
         // Steppe's 2× (or 4×) of the finished latent when the request asked for it (`crate::steppe`).
         let img = if style {
-            self.with_style_vae(|vae| crate::steppe::decode_upscaled(crate::steppe::Space::Wan21, &x, wan_vae::SCALE, 128, &|z| vae.decode(&vae.denormalize(z)?)))?
+            self.with_style_vae(|vae| {
+                crate::steppe::decode_upscaled(crate::steppe::Space::Wan21, &x, wan_vae::SCALE, 128, &|z| vae.decode(&vae.denormalize(z)?))
+            })?
         } else {
             crate::steppe::decode_upscaled(crate::steppe::Space::Wan21, &x, wan_vae::SCALE, 128, &|z| self.vae.decode(&self.vae.denormalize(z)?))?
         };

@@ -307,18 +307,24 @@ impl Edit2511Pipeline {
         finish: impl FnOnce(&WanVae, &Tensor, &mut dyn FnMut(&str, &Tensor) -> Result<()>) -> Result<T>,
     ) -> Result<T> {
         let steps = req.steps;
-        self.sample(req, progress, cancel, |name, t| {
-            let step = name.strip_prefix("step_").and_then(|r| r.strip_suffix(".denoised")).and_then(|n| n.parse::<usize>().ok());
-            if let (Some(p), Some(i)) = (preview.as_deref_mut(), step) {
-                if p.wants(i + 1, steps) {
-                    match t.squeeze(2) {
-                        Ok(x0) => p.show(i + 1, steps, &x0),
-                        Err(e) => tracing::warn!(error = %e, "preview skipped"),
+        self.sample(
+            req,
+            progress,
+            cancel,
+            |name, t| {
+                let step = name.strip_prefix("step_").and_then(|r| r.strip_suffix(".denoised")).and_then(|n| n.parse::<usize>().ok());
+                if let (Some(p), Some(i)) = (preview.as_deref_mut(), step) {
+                    if p.wants(i + 1, steps) {
+                        match t.squeeze(2) {
+                            Ok(x0) => p.show(i + 1, steps, &x0),
+                            Err(e) => tracing::warn!(error = %e, "preview skipped"),
+                        }
                     }
                 }
-            }
-            Ok(())
-        }, finish)
+                Ok(())
+            },
+            finish,
+        )
     }
     /// Expose sampler boundaries for oracle-velocity and full-route comparisons.
     pub fn generate_observed(

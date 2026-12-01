@@ -85,10 +85,7 @@ impl AdapterConfig {
             task: s("task"),
             lora_rank: rank,
             lora_alpha: alpha,
-            alpha: AlphaConfig {
-                injection_alpha: adapter.and_then(|a| a.get("injection_alpha")).and_then(|x| x.as_f64()),
-                attention_heads: heads as usize,
-            },
+            alpha: AlphaConfig { injection_alpha: adapter.and_then(|a| a.get("injection_alpha")).and_then(|x| x.as_f64()), attention_heads: heads as usize },
             steps: steps as usize,
             guidance: num(inference, "guidance_scale", 4.) as f32,
             negative: inference.and_then(|i| i.get("negative_prompt")).and_then(|x| x.as_str()).unwrap_or(" ").to_string(),
@@ -255,7 +252,12 @@ struct ResBlock {
 
 impl ResBlock {
     fn load(vb: VarBuilder) -> Result<Self> {
-        Ok(Self { norm1: GroupNorm::load(vb.pp("norm1"))?, conv1: Conv::load(vb.pp("conv1"))?, norm2: GroupNorm::load(vb.pp("norm2"))?, conv2: Conv::load(vb.pp("conv2"))? })
+        Ok(Self {
+            norm1: GroupNorm::load(vb.pp("norm1"))?,
+            conv1: Conv::load(vb.pp("conv1"))?,
+            norm2: GroupNorm::load(vb.pp("norm2"))?,
+            conv2: Conv::load(vb.pp("conv2"))?,
+        })
     }
 
     fn forward(&self, x: &Tensor) -> Result<Tensor> {
@@ -307,7 +309,8 @@ impl Injections {
     }
 
     fn inject(&self, alpha: &Tensor, rgb: &Tensor, index: usize) -> Result<Tensor> {
-        let read = self.reads.get(index).ok_or_else(|| anyhow::anyhow!("alpha branch has {} RGB reads here, the decoder showed read {index}", self.reads.len()))?;
+        let read =
+            self.reads.get(index).ok_or_else(|| anyhow::anyhow!("alpha branch has {} RGB reads here, the decoder showed read {index}", self.reads.len()))?;
         let contrib = read.b.forward(&read.a.forward(rgb)?)?;
         Ok((alpha + (contrib * (read.scaling * self.scale))?)?)
     }
@@ -574,7 +577,9 @@ mod tests {
 
     #[test]
     fn adapter_config_defaults_and_strength() -> Result<()> {
-        let c = AdapterConfig::parse(r#"{"backbone":"qwen_image_edit","task":"image_to_rgba","lora":{"rank":64,"alpha":128},"vae_alpha_adapter":{"attention_heads":8},"inference":{"num_inference_steps":50,"guidance_scale":4.0,"negative_prompt":" "}}"#)?;
+        let c = AdapterConfig::parse(
+            r#"{"backbone":"qwen_image_edit","task":"image_to_rgba","lora":{"rank":64,"alpha":128},"vae_alpha_adapter":{"attention_heads":8},"inference":{"num_inference_steps":50,"guidance_scale":4.0,"negative_prompt":" "}}"#,
+        )?;
         assert_eq!(c.lora_strength(), 2.);
         assert_eq!(c.alpha, AlphaConfig { injection_alpha: None, attention_heads: 8 });
         assert_eq!((c.steps, c.guidance, c.negative.as_str()), (50, 4., " "));

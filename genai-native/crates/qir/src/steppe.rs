@@ -210,7 +210,13 @@ fn parse_info(path: &Path, meta: &std::collections::HashMap<String, String>) -> 
     };
     let config: Config = serde_json::from_str(&config)?;
     anyhow::ensure!(config.base_mlp_hidden.unwrap_or(0) == 0, "{}: base_mlp_hidden is not supported", path.display());
-    anyhow::ensure!(config.width > 0 && config.head_dim > 0 && config.width.is_multiple_of(config.head_dim), "{}: width {} / head_dim {}", path.display(), config.width, config.head_dim);
+    anyhow::ensure!(
+        config.width > 0 && config.head_dim > 0 && config.width.is_multiple_of(config.head_dim),
+        "{}: width {} / head_dim {}",
+        path.display(),
+        config.width,
+        config.head_dim
+    );
     anyhow::ensure!(config.depth <= 256 && config.width <= 1 << 14, "{}: config out of range", path.display());
     let name = meta.get("steppe.name").cloned().unwrap_or(stem);
     Ok((FileInfo { space, single_step, name }, config))
@@ -573,7 +579,8 @@ impl Block {
         let m = self.modulation.forward(&candle_nn::ops::silu(cond)?)?.squeeze(0)?.chunk(self.chunks, 0)?;
         // Wan: attention (0..3), temporal (3..6, one frame skips it), feed-forward (6..9).
         let f = if self.chunks == 9 { 6 } else { 3 };
-        let modulate = |x: &Tensor, shift: &Tensor, scale: &Tensor| -> Result<Tensor> { Ok(layer_norm(x)?.broadcast_mul(&(scale + 1.0)?)?.broadcast_add(shift)?) };
+        let modulate =
+            |x: &Tensor, shift: &Tensor, scale: &Tensor| -> Result<Tensor> { Ok(layer_norm(x)?.broadcast_mul(&(scale + 1.0)?)?.broadcast_add(shift)?) };
         let a = self.attention(&modulate(x, &m[0], &m[1])?, mask)?;
         let x = (x + a.broadcast_mul(&m[2])?)?;
         let ff = self.feed_forward(&modulate(&x, &m[f], &m[f + 1])?)?;

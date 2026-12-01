@@ -25,13 +25,19 @@ fn max_rel(a: &Tensor, b: &Tensor) -> f32 {
 
 #[test]
 fn alpha_branch_matches_the_reference() {
-    let (Some(vae_file), Some(alpha_file), Some(io)) = (fixture("alpha_vae.safetensors"), fixture("alpha_decoder.safetensors"), fixture("alpha_io.safetensors")) else {
+    let (Some(vae_file), Some(alpha_file), Some(io)) =
+        (fixture("alpha_vae.safetensors"), fixture("alpha_decoder.safetensors"), fixture("alpha_io.safetensors"))
+    else {
         eprintln!("ALPHA_ANYTHING_FIXTURES not set or files missing: skipped");
         return;
     };
     let dev = Device::Cpu;
     let vae = WanVae::load(qwen_image_rs::layered_files::TensorFile::open(&vae_file).unwrap().builder("", DType::F32, &dev).unwrap()).unwrap();
-    let alpha = AlphaDecoder::load(qwen_image_rs::layered_files::TensorFile::open(&alpha_file).unwrap().builder("", DType::F32, &dev).unwrap(), &AlphaConfig::default()).unwrap();
+    let alpha = AlphaDecoder::load(
+        qwen_image_rs::layered_files::TensorFile::open(&alpha_file).unwrap().builder("", DType::F32, &dev).unwrap(),
+        &AlphaConfig::default(),
+    )
+    .unwrap();
     let t = candle_core::safetensors::load(&io, &dev).unwrap();
     // The reference takes the sampler's normalised latent and denormalises with the VAE's stats.
     let z = vae.denormalize(&t["latent"]).unwrap();

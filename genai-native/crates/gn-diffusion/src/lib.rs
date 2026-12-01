@@ -654,14 +654,20 @@ pub fn find_steppe(root: &Path, space: qwen_image_rs::steppe::Space) -> Option<P
 
 impl DiffusionEngine {
     /// The Steppe upscaler a request asked for, loaded onto the resident pipeline's device once.
-    fn steppe_for(&mut self, ask: Option<(qwen_image_rs::steppe::Space, qwen_image_rs::steppe::Options)>) -> Result<Option<(Arc<qwen_image_rs::steppe::Steppe>, qwen_image_rs::steppe::Options)>, EngineError> {
+    fn steppe_for(
+        &mut self,
+        ask: Option<(qwen_image_rs::steppe::Space, qwen_image_rs::steppe::Options)>,
+    ) -> Result<Option<(Arc<qwen_image_rs::steppe::Steppe>, qwen_image_rs::steppe::Options)>, EngineError> {
         let Some((space, opts)) = ask else { return Ok(None) };
         let file = find_steppe(&self.models_root, space).ok_or_else(|| {
             let which = match space {
                 qwen_image_rs::steppe::Space::Wan21 => "steppe_wan_2_1_200M_1step.safetensors (TensorForger/Steppe-Wan2.1)",
                 qwen_image_rs::steppe::Space::Flux2 => "steppe_flux_2_200M_1step.safetensors (TensorForger/Steppe-Flux.2)",
             };
-            EngineError::new(ErrorKind::ModelMissing, format!("no Steppe upscaler for this model in {}; get {which}", self.models_root.join(STEPPE_DIR).display()))
+            EngineError::new(
+                ErrorKind::ModelMissing,
+                format!("no Steppe upscaler for this model in {}; get {which}", self.models_root.join(STEPPE_DIR).display()),
+            )
         })?;
         if let Some((_, s)) = self.steppe.iter().find(|(p, _)| *p == file) {
             return Ok(Some((Arc::clone(s), opts)));
@@ -689,7 +695,19 @@ impl DiffusionEngine {
             eprintln!("gn-diffusion: lean memory mode (card under {} GB): Q8_0 text encoder, encoders loaded when needed", LEAN_BELOW >> 30);
         }
         let quant_text = quant_text || lean;
-        Self { models_root, quant_text, lean, resident: Resident::None, last_error: None, loras: Vec::new(), gpu, refused, tiny: None, want_nvfp4: false, steppe: Vec::new() }
+        Self {
+            models_root,
+            quant_text,
+            lean,
+            resident: Resident::None,
+            last_error: None,
+            loras: Vec::new(),
+            gpu,
+            refused,
+            tiny: None,
+            want_nvfp4: false,
+            steppe: Vec::new(),
+        }
     }
 
     /// For a Sharp preview: `space`'s tiny decoder on the resident pipeline's device, loaded
@@ -1079,7 +1097,8 @@ impl DiffusionEngine {
                 (if *f == Family::Edit2511 { edit2511 } else { self.has_family(*f) })
                     && (*f != Family::Edit2511
                         || edit2511_defaults(t).is_some_and(|(_, _, names)| names.iter().all(|n| self.models_root.join("loras").join(n).is_file())))
-                    && (*t != TEMPLATE_EXTRACT_ALPHA || qwen_image_rs::alpha_anything::find_bundle(&self.models_root, "qwen_image_edit", "image_to_rgba").is_some())
+                    && (*t != TEMPLATE_EXTRACT_ALPHA
+                        || qwen_image_rs::alpha_anything::find_bundle(&self.models_root, "qwen_image_edit", "image_to_rgba").is_some())
                     && (*t != TEMPLATE_KREA2_EDIT || self.lora_path(KREA2_EDIT_LORA).is_ok_and(|p| p.is_file()))
                     && (*t != TEMPLATE_OUTPAINT || self.lora_path(QWEN21_OUTPAINT_LORA).is_ok_and(|p| p.is_file()))
                     && (*t != TEMPLATE_ANGLES21 || self.lora_path(QWEN21_ANGLES_LORA).is_ok_and(|p| p.is_file()))
@@ -1364,7 +1383,9 @@ impl DiffusionEngine {
         self.last_error = None;
         // A cut-out comes back at the picture's own size, to sit on it as a layer.
         let rgba = match (&bundle, &req.image) {
-            (Some(_), Some(b)) if (b.width, b.height) != rgba.dimensions() => image::imageops::resize(&rgba, b.width, b.height, image::imageops::FilterType::Triangle),
+            (Some(_), Some(b)) if (b.width, b.height) != rgba.dimensions() => {
+                image::imageops::resize(&rgba, b.width, b.height, image::imageops::FilterType::Triangle)
+            }
             _ => rgba,
         };
         let header = Blob { width: rgba.width(), height: rgba.height(), channels: 4, index: 0 };
@@ -2901,7 +2922,11 @@ mod tests {
         };
         for (dir, backbone) in [(&klein, "flux2_klein"), (&qwen, "qwen_image_edit")] {
             std::fs::create_dir_all(dir).unwrap();
-            std::fs::write(dir.join("adapter_config.json"), json!({"backbone": backbone, "task": "image_to_rgba", "lora": {"rank": 64, "alpha": 128}}).to_string()).unwrap();
+            std::fs::write(
+                dir.join("adapter_config.json"),
+                json!({"backbone": backbone, "task": "image_to_rgba", "lora": {"rank": 64, "alpha": 128}}).to_string(),
+            )
+            .unwrap();
             std::fs::write(dir.join("pytorch_lora_weights.safetensors"), tensors(&["transformer.a.lora_A.weight"])).unwrap();
         }
         assert!(find_bundle(&root, "qwen_image_edit", "image_to_rgba").is_none(), "no alpha decoder yet");
@@ -2922,7 +2947,8 @@ mod tests {
         let p = |v: Value| std::collections::BTreeMap::from([("latent_upscale".to_string(), v)]);
         let (space, o) = steppe_ask(TEMPLATE_KREA2, "image", Family::Krea2, &p(json!({"factor": 4})), 9).unwrap().unwrap();
         assert_eq!((space, o.passes, o.seed, o.hff), (Space::Wan21, 2, 9, Some(0.9)));
-        let (space, o) = steppe_ask(TEMPLATE_MOSS_TURBO, "image", Family::Moss(MossVariant::Sft), &p(json!({"factor": 2, "sharpness": 0.5})), 1).unwrap().unwrap();
+        let (space, o) =
+            steppe_ask(TEMPLATE_MOSS_TURBO, "image", Family::Moss(MossVariant::Sft), &p(json!({"factor": 2, "sharpness": 0.5})), 1).unwrap().unwrap();
         assert_eq!((space, o.passes, o.hff), (Space::Flux2, 1, Some(0.5)));
         assert!(steppe_ask(TEMPLATE_KREA2, "image", Family::Krea2, &Default::default(), 1).unwrap().is_none());
         assert!(steppe_ask(TEMPLATE, "image", Family::QwenImage21, &p(json!({"factor": 2})), 1).is_err(), "Qwen-Image-2.1 has its own VAE");

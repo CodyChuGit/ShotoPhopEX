@@ -456,7 +456,8 @@ pub const OFFERS_UPSCALE: bool = !cfg!(target_os = "macos");
 pub fn upscale_factor(app: &PhotocraftApp) -> Option<u8> {
     let p = &app.ui.generate;
     let f = p.upscale;
-    (OFFERS_UPSCALE && p.mode == "image" && matches!(f, 2 | 4) && photocraft_engine::generate_cmds::takes_latent_upscale(&effective_template(app, "image"))).then_some(f)
+    (OFFERS_UPSCALE && p.mode == "image" && matches!(f, 2 | 4) && photocraft_engine::generate_cmds::takes_latent_upscale(&effective_template(app, "image")))
+        .then_some(f)
 }
 
 /// The command and params a Generate of the current state runs.
