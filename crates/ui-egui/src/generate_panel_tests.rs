@@ -121,6 +121,29 @@ fn the_mode_decides_the_command_and_the_deck_follows_the_template() {
     assert_eq!(request(&app).unwrap().1["target"], "layer");
 }
 
+/// The Upscale row's 2× or 4× reaches `generate.image` as `upscale` on a template Steppe serves,
+/// and nowhere else; `ui.set` checks the value.
+#[test]
+fn the_upscale_choice_reaches_the_request_on_steppe_templates_only() {
+    let fake = FakeNative::start().unwrap();
+    let (mut app, _, _) = app(&fake.url);
+    app.ui.generate.mode = "image".into();
+    app.ui.generate.mode_chosen = true;
+    app.ui.generate.prompt = "a lighthouse".into();
+    app.ui.generate.template.insert("image".into(), "krea2-turbo/image".into());
+    assert!(request(&app).unwrap().1.get("upscale").is_none(), "off by default");
+    app.ui.generate.upscale = 4;
+    let want = if OFFERS_UPSCALE { Some(json!(4)) } else { None };
+    assert_eq!(request(&app).unwrap().1.get("upscale").cloned(), want);
+    app.ui.generate.template.insert("image".into(), "qwen-2.1/image".into());
+    assert!(request(&app).unwrap().1.get("upscale").is_none(), "Qwen-Image-2.1's latents are not Steppe's");
+    set(&mut app, &json!({"generatePanel": {"upscale": 2}})).unwrap();
+    assert_eq!(app.ui.generate.upscale, 2);
+    assert!(set(&mut app, &json!({"generatePanel": {"upscale": 3}})).is_err());
+    assert_eq!(app.ui.generate.upscale, 2);
+    assert_eq!(inspect(&app)["upscale"], 2);
+}
+
 #[test]
 fn the_button_shows_the_formula_estimate() {
     let fake = FakeNative::start().unwrap();

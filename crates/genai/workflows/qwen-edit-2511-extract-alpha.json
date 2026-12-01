@@ -1,0 +1,53 @@
+{
+  "meta": {
+    "id": "qwen-edit-2511/extract-alpha",
+    "name": "Extract with Transparency (Qwen-Image-Edit-2511, AlphaAnything)",
+    "family": "qwen-image-edit-2511",
+    "task": "matte",
+    "license": "permissive",
+    "licenseNote": "Qwen-Image-Edit-2511 is Apache-2.0 (Alibaba Qwen, 2025-12-23); AlphaAnything's Qwen-Image-Edit-2511 adapter (WLuLi/AlphaAnything, 2026) is Apache-2.0. Its FLUX.2 Klein adapters are non-commercial and are not used here.",
+    "needsImage": true,
+    "needsMask": false,
+    "defaults": {
+      "steps": 50,
+      "guidance": 4.0
+    },
+    "models": [
+      {
+        "placeholder": "unet",
+        "folder": "diffusion_models",
+        "default": "qwen_image_edit_2511_fp8mixed.safetensors"
+      },
+      {
+        "placeholder": "clip",
+        "folder": "text_encoders",
+        "default": "qwen_2.5_vl_7b_fp8_scaled.safetensors"
+      },
+      {
+        "placeholder": "vae",
+        "folder": "vae",
+        "default": "qwen_image_vae.safetensors"
+      }
+    ],
+    "promptFormat": "{prompt}",
+    "promptFormatImperative": "{prompt}",
+    "notes": "AlphaAnything (https://github.com/WLuLi/AlphaAnything): a LoRA on Qwen-Image-Edit-2511 plus a second, alpha decoder that reads the Wan 2.1 VAE decoder's features one way, so the edit's latent decodes straight to RGBA with real soft and see-through alpha (glass, smoke, hair). The worker finds the user's bundle folder (pytorch_lora_weights.safetensors, alpha_decoder.safetensors, adapter_config.json with backbone qwen_image_edit, task image_to_rgba) under models/loras or models/alpha_anything, applies the LoRA at its alpha / rank (2.0), sends the picture at about 1024² (sides of 32) as both the reference and the target's grid, prompts \"Extract the object described by the text, preserving fine details and transparency: {prompt}\" with negative \" \", and samples AlphaAnything's 50 steps at CFG 4. The answer is the subject as straight RGBA at the request's size; Remove Background uses its alpha as the mask.",
+    "creator": "Alibaba Qwen, WLuLi",
+    "description": "Cuts the subject out with real transparency (glass, smoke, hair): about a minute",
+    "badges": [
+      "50 steps"
+    ],
+    "counts": {
+      "max": 1,
+      "default": 1
+    },
+    "estimatedSeconds": {
+      "base": 20,
+      "perMegapixel": 200
+    },
+    "pages": [
+      "matte"
+    ],
+    "parameters": []
+  }
+}

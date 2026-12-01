@@ -3454,6 +3454,7 @@ dependencies = [
  "anyhow",
  "gn-engine",
  "gn-mlx",
+ "image",
  "qwen-image-rs",
  "serde_json",
 ]

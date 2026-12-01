@@ -148,6 +148,21 @@ fn as_selection_loads_the_matte_as_the_selection_and_leaves_the_layer_alone() {
     assert_eq!(sel.read_region(Rect::new(32, 24, 33, 25))[0], 1.0);
 }
 
+/// Extract with Transparency (AlphaAnything) is a matte template chosen by name: the subject goes
+/// as a plain description (the worker adds AlphaAnything's prefix), at its 50 steps.
+#[test]
+fn remove_background_runs_alphaanything_by_name_with_a_plain_description() {
+    let fake = matte_server();
+    let mut s = session(&fake.url);
+    let r = s.execute(REMOVE_BG, json!({"template": EXTRACT_ALPHA_TEMPLATE, "prompt": "the glass vase", "seed": 3})).unwrap();
+    assert_eq!(r["template"], EXTRACT_ALPHA_TEMPLATE);
+    let st = fake.state();
+    let g = &st.runs.iter().find(|r| r.request["model"] == EXTRACT_ALPHA_TEMPLATE).unwrap().request;
+    assert_eq!(g["prompt"], "the glass vase");
+    assert_eq!(g["steps"], 50);
+    assert!(g["mask"].is_null());
+}
+
 #[test]
 fn remove_background_validates_and_runs_the_research_matte_by_name() {
     let fake = matte_server();

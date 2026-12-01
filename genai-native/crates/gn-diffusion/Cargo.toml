@@ -25,8 +25,8 @@ serde_json = { workspace = true }
 gn-engine = { path = "../gn-engine", version = "0.1.0" }
 qwen-image-rs = { path = "../qir", version = "0.0.0" }
 gn-mlx = { path = "../gn-mlx", version = "0.1.0", optional = true }
+# Resizing an extraction's picture and its RGBA answer (the version qwen-image-rs already uses).
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [dev-dependencies]
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# The live preview test writes its pictures as PNG (the version qwen-image-rs already uses).
-image = { version = "0.25", default-features = false, features = ["png"] }
