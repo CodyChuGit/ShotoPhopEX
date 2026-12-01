@@ -42,6 +42,10 @@ use qwen_image_rs::pipeline::{Cancelled, ChatOptions, Options, Picture, Pipeline
 use qwen_image_rs::preview::{Frame, LatentSpace, PreviewMode, Previewer, StepPreview, TINY_DIR, TinyDecoder};
 use serde_json::{Value, json};
 
+/// The model root's subdirectory for Steppe's latent upscalers (ComfyUI-Steppe's own folder,
+/// `models/latent_upscale_models`).
+pub const STEPPE_DIR: &str = "latent_upscale_models";
+
 /// The model root's subdirectory for LoRA files (ComfyUI's `models/loras` layout: one file
 /// each); a request may also name a file by its absolute path.
 pub const LORA_DIR: &str = "loras";
@@ -81,6 +85,10 @@ pub const QWEN21_TURBO_LORA: &str = "Qwen-Image-2.1-viggle-turbo-v0.3-6step-lora
 /// The matte template: the picture alone, the answer's alpha is the cut-out (the 2.1 VAE
 /// decodes RGBA).
 pub const TEMPLATE_MATTE: &str = "qwen-2.1/matte";
+/// Extract with transparency: Qwen-Image-Edit-2511 with AlphaAnything's LoRA and alpha branch
+/// (the user's bundle under `loras/` or `alpha_anything/`); the answer is the picture's subject
+/// as straight RGBA at the picture's size.
+pub const TEMPLATE_EXTRACT_ALPHA: &str = "qwen-edit-2511/extract-alpha";
 /// A new picture at the asked size from one to nine reference pictures (2.1's text to image
 /// with the references in its encoder's view): PhotoshopEX's Generate Image with references.
 pub const TEMPLATE_IMAGE_REF: &str = "qwen-2.1/image-ref";
@@ -199,7 +207,7 @@ pub enum Family {
 }
 
 /// Every template served, with the task each one answers and the family that serves it.
-pub const TEMPLATES: [(&str, &str, Family); 42] = [
+pub const TEMPLATES: [(&str, &str, Family); 43] = [
     (TEMPLATE_MINIMAX_H3_IMAGE, "image", Family::MiniMaxH3),
     (TEMPLATE_MINIMAX_H3_EDIT, "edit", Family::MiniMaxH3),
     (TEMPLATE_H3_IMAGE, "image", Family::H3),
@@ -242,6 +250,7 @@ pub const TEMPLATES: [(&str, &str, Family); 42] = [
     ("qwen-edit-2511/expand-lightning-8", "expand", Family::Edit2511),
     ("qwen-edit-2511/remove-lightning-8", "fill", Family::Edit2511),
     ("qwen-edit-2511/angles", "edit", Family::Edit2511),
+    (TEMPLATE_EXTRACT_ALPHA, "matte", Family::Edit2511),
 ];
 /// The model root's subdirectory for the Qwen-Image-2.1 snapshot.
 pub const MODEL_DIR: &str = "qwen-image-2.1";
@@ -331,6 +340,9 @@ pub struct DiffusionEngine {
     /// Balanced qualities) and this card can multiply in FP4: Krea 2 loads its NVFP4 file when
     /// it is on disk.
     want_nvfp4: bool,
+    /// Steppe upscalers on the device, by file (at most one per latent space); dropped with the
+    /// models.
+    steppe: Vec<(PathBuf, Arc<qwen_image_rs::steppe::Steppe>)>,
 }
 
 /// The protocol's preview mode as the pipelines know it.
@@ -574,7 +586,99 @@ fn lora_asks(params: &std::collections::BTreeMap<String, Value>) -> Result<Vec<(
     Ok(out)
 }
 
+/// `params.latent_upscale`: `{"factor": 2|4, "sharpness": 0..1?}` on a new Krea 2, MOSS or Klein
+/// picture: Steppe's 2× (4× = two passes) of the finished latent before the decode. `None`
+/// without one; an error for another family or task, or beside Krea 2's `refine`.
+pub fn steppe_ask(
+    model: &str,
+    task: &str,
+    family: Family,
+    params: &std::collections::BTreeMap<String, Value>,
+    seed: u64,
+) -> Result<Option<(qwen_image_rs::steppe::Space, qwen_image_rs::steppe::Options)>, EngineError> {
+    use qwen_image_rs::steppe::{Options as SteppeOptions, Space};
+    let Some(v) = params.get("latent_upscale").filter(|v| !v.is_null() && **v != Value::Bool(false)) else { return Ok(None) };
+    let bad = |m: String| EngineError::new(ErrorKind::BadRequest, m);
+    let space = match family {
+        Family::Krea2 => Space::Wan21,
+        Family::Moss(_) | Family::Klein => Space::Flux2,
+        _ => return Err(bad(format!("latent_upscale is for Krea 2, MOSS-Image and Klein pictures, not {model}"))),
+    };
+    if task != "image" || model == TEMPLATE_KREA2_STYLE {
+        return Err(bad(format!("latent_upscale is for new pictures (task image), not {model}")));
+    }
+    if params.get("refine").is_some_and(|r| !r.is_null()) {
+        return Err(bad("latent_upscale and refine are two ways to a larger picture; ask for one".into()));
+    }
+    let passes = match v.get("factor").and_then(Value::as_u64) {
+        Some(2) => 1,
+        Some(4) => 2,
+        _ => return Err(bad("latent_upscale.factor must be 2 or 4".into())),
+    };
+    let hff = match v.get("sharpness") {
+        None | Some(Value::Null) => Some(0.9),
+        Some(x) => match x.as_f64() {
+            Some(h) if (0.0..=1.0).contains(&h) => Some(h as f32),
+            _ => return Err(bad("latent_upscale.sharpness must be 0..1".into())),
+        },
+    };
+    Ok(Some((space, SteppeOptions { hff, seed, passes, ..SteppeOptions::default() })))
+}
+
+/// The Steppe file for `space` under `root/latent_upscale_models` (one folder level deep): a
+/// single-step file before a multi-step one, the larger (the 200M before the 20M lite) first.
+pub fn find_steppe(root: &Path, space: qwen_image_rs::steppe::Space) -> Option<PathBuf> {
+    let dir = root.join(STEPPE_DIR);
+    let mut files: Vec<PathBuf> = Vec::new();
+    for e in std::fs::read_dir(&dir).ok()?.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if let Ok(inner) = std::fs::read_dir(&p) {
+                files.extend(inner.flatten().map(|e| e.path()));
+            }
+        } else {
+            files.push(p);
+        }
+    }
+    let mut found: Vec<(bool, u64, PathBuf)> = files
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|x| x == "safetensors"))
+        .filter_map(|p| {
+            let info = qwen_image_rs::steppe::probe(&p).ok()?;
+            (info.space == space).then(|| (info.single_step, std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0), p))
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    found.into_iter().next().map(|(_, _, p)| p)
+}
+
 impl DiffusionEngine {
+    /// The Steppe upscaler a request asked for, loaded onto the resident pipeline's device once.
+    fn steppe_for(&mut self, ask: Option<(qwen_image_rs::steppe::Space, qwen_image_rs::steppe::Options)>) -> Result<Option<(Arc<qwen_image_rs::steppe::Steppe>, qwen_image_rs::steppe::Options)>, EngineError> {
+        let Some((space, opts)) = ask else { return Ok(None) };
+        let file = find_steppe(&self.models_root, space).ok_or_else(|| {
+            let which = match space {
+                qwen_image_rs::steppe::Space::Wan21 => "steppe_wan_2_1_200M_1step.safetensors (TensorForger/Steppe-Wan2.1)",
+                qwen_image_rs::steppe::Space::Flux2 => "steppe_flux_2_200M_1step.safetensors (TensorForger/Steppe-Flux.2)",
+            };
+            EngineError::new(ErrorKind::ModelMissing, format!("no Steppe upscaler for this model in {}; get {which}", self.models_root.join(STEPPE_DIR).display()))
+        })?;
+        if let Some((_, s)) = self.steppe.iter().find(|(p, _)| *p == file) {
+            return Ok(Some((Arc::clone(s), opts)));
+        }
+        let loaded = match &self.resident {
+            Resident::Krea2(p) => qwen_image_rs::steppe::Steppe::load_for(&file, p.device()),
+            Resident::Moss(p, _) => qwen_image_rs::steppe::Steppe::load_for(&file, p.device()),
+            Resident::KleinCuda(p) => qwen_image_rs::steppe::Steppe::load_for(&file, p.device()),
+            _ => return Err(EngineError::new(ErrorKind::Unsupported, "Steppe upscaling runs on the CUDA pipelines only")),
+        };
+        let s = loaded.map_err(|e| EngineError::new(ErrorKind::ModelUnreadable, format!("{}: {e}", file.display())))?;
+        let s = Arc::new(s);
+        self.steppe.retain(|(_, x)| x.space() != space);
+        self.steppe.push((file, Arc::clone(&s)));
+        Ok(Some((s, opts)))
+    }
+
     pub fn new(models_root: PathBuf, quant_text: bool) -> Self {
         let (gpu, refused) = gpu_and_refusal();
         if let Some(why) = &refused {
@@ -585,7 +689,7 @@ impl DiffusionEngine {
             eprintln!("gn-diffusion: lean memory mode (card under {} GB): Q8_0 text encoder, encoders loaded when needed", LEAN_BELOW >> 30);
         }
         let quant_text = quant_text || lean;
-        Self { models_root, quant_text, lean, resident: Resident::None, last_error: None, loras: Vec::new(), gpu, refused, tiny: None, want_nvfp4: false }
+        Self { models_root, quant_text, lean, resident: Resident::None, last_error: None, loras: Vec::new(), gpu, refused, tiny: None, want_nvfp4: false, steppe: Vec::new() }
     }
 
     /// For a Sharp preview: `space`'s tiny decoder on the resident pipeline's device, loaded
@@ -802,6 +906,7 @@ impl DiffusionEngine {
             Resident::None => None,
         };
         self.resident = Resident::None;
+        self.steppe.clear();
         if let Some(dev) = dev {
             qwen_image_rs::device::trim_pool(&dev);
         }
@@ -974,6 +1079,7 @@ impl DiffusionEngine {
                 (if *f == Family::Edit2511 { edit2511 } else { self.has_family(*f) })
                     && (*f != Family::Edit2511
                         || edit2511_defaults(t).is_some_and(|(_, _, names)| names.iter().all(|n| self.models_root.join("loras").join(n).is_file())))
+                    && (*t != TEMPLATE_EXTRACT_ALPHA || qwen_image_rs::alpha_anything::find_bundle(&self.models_root, "qwen_image_edit", "image_to_rgba").is_some())
                     && (*t != TEMPLATE_KREA2_EDIT || self.lora_path(KREA2_EDIT_LORA).is_ok_and(|p| p.is_file()))
                     && (*t != TEMPLATE_OUTPAINT || self.lora_path(QWEN21_OUTPAINT_LORA).is_ok_and(|p| p.is_file()))
                     && (*t != TEMPLATE_ANGLES21 || self.lora_path(QWEN21_ANGLES_LORA).is_ok_and(|p| p.is_file()))
@@ -1190,8 +1296,26 @@ impl DiffusionEngine {
         }
         let (_, _, names) = edit2511_defaults(&req.model).ok_or_else(|| EngineError::new(ErrorKind::BadRequest, "unknown 2511 template"))?;
         let mut params = req.params.clone();
+        let extract = req.model == TEMPLATE_EXTRACT_ALPHA;
+        let bundle = if extract {
+            let b = qwen_image_rs::alpha_anything::find_bundle(&self.models_root, "qwen_image_edit", "image_to_rgba").ok_or_else(|| {
+                EngineError::new(
+                    ErrorKind::ModelMissing,
+                    format!(
+                        "AlphaAnything's Qwen-Image-Edit-2511 bundle is not installed: put its folder (pytorch_lora_weights.safetensors, alpha_decoder.safetensors, adapter_config.json) in {}",
+                        self.models_root.join(LORA_DIR).display()
+                    ),
+                )
+            })?;
+            Some(b)
+        } else {
+            None
+        };
         let mut loras: Vec<Value> = if req.model == "qwen-edit-2511/angles" {
             angles_setup(&req.params)?.2.into_iter().map(|(n, w)| json!({"file": n, "strength": w})).collect()
+        } else if let Some(b) = &bundle {
+            let strength = b.lora_strength().map_err(|e| EngineError::new(ErrorKind::ModelUnreadable, format!("AlphaAnything LoRA: {e}")))?;
+            vec![json!({"file": b.lora().to_string_lossy(), "strength": strength})]
         } else {
             names.iter().map(|n| json!({"file": n, "strength": 1.0})).collect()
         };
@@ -1209,15 +1333,23 @@ impl DiffusionEngine {
             let mut sink = |f: Frame| preview(engine_preview(f));
             let mut viewer = Previewer::new(mode, LatentSpace::Wan21, self.tiny.as_ref(), &mut sink);
             let shown = (mode != PreviewMode::Off).then_some(&mut viewer as &mut dyn StepPreview);
-            let out = p
-                .generate_previewed(&ask, |i, n| progress(0.3 + 0.7 * i as f32 / n.max(1) as f32, "Editing"), shown, cancel)
-                .map_err(|e| if cancel.load(Ordering::SeqCst) { EngineError::cancelled() } else { EngineError::new(kind_of(&e), e.to_string()) });
+            let failed = |e: anyhow::Error| if cancel.load(Ordering::SeqCst) { EngineError::cancelled() } else { EngineError::new(kind_of(&e), e.to_string()) };
+            let report = |i: usize, n: usize| progress(0.3 + 0.7 * i as f32 / n.max(1) as f32, if extract { "Extracting" } else { "Editing" });
+            let out = match &bundle {
+                Some(b) => {
+                    let (dev, dtype) = p.vae_placement();
+                    let alpha = qwen_image_rs::alpha_anything::AlphaDecoder::load_file(&b.alpha(), &dev, dtype)
+                        .map_err(|e| EngineError::new(ErrorKind::ModelUnreadable, format!("AlphaAnything alpha decoder: {e}")))?;
+                    p.generate_rgba_previewed(&ask, &alpha, report, shown, cancel).map_err(failed)
+                }
+                None => p.generate_previewed(&ask, report, shown, cancel).map(|rgb| image::DynamicImage::ImageRgb8(rgb).into_rgba8()).map_err(failed),
+            };
             log_previews(mode, &viewer);
             out
         })();
         self.give_back();
-        let rgb = match result {
-            Ok(rgb) => rgb,
+        let rgba = match result {
+            Ok(rgba) => rgba,
             Err(e) => {
                 exit_if_poisoned(&e.message);
                 if matches!(e.kind, ErrorKind::Internal | ErrorKind::ModelUnreadable) {
@@ -1230,9 +1362,13 @@ impl DiffusionEngine {
             }
         };
         self.last_error = None;
-        let header = Blob { width: rgb.width(), height: rgb.height(), channels: 4, index: 0 };
-        let rgba = rgb.as_raw().as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
-        Ok((DoneInfo { images: vec![header], texts: Vec::new(), seed: req.seed, elapsed_ms: started.elapsed().as_millis() as u64 }, vec![rgba]))
+        // A cut-out comes back at the picture's own size, to sit on it as a layer.
+        let rgba = match (&bundle, &req.image) {
+            (Some(_), Some(b)) if (b.width, b.height) != rgba.dimensions() => image::imageops::resize(&rgba, b.width, b.height, image::imageops::FilterType::Triangle),
+            _ => rgba,
+        };
+        let header = Blob { width: rgba.width(), height: rgba.height(), channels: 4, index: 0 };
+        Ok((DoneInfo { images: vec![header], texts: Vec::new(), seed: req.seed, elapsed_ms: started.elapsed().as_millis() as u64 }, vec![rgba.into_raw()]))
     }
 
     /// Qwen-Image-Layered's three files and the Qwen tokenizer under the models root (ComfyUI's
@@ -1398,6 +1534,8 @@ pub fn edit2511_defaults(template: &str) -> Option<(u32, f32, Vec<&'static str>)
     let suffix = template.strip_prefix("qwen-edit-2511/")?;
     Some(match suffix {
         "edit" | "fill" | "fill-ref" | "expand" => (40, 4., vec![]),
+        // AlphaAnything's own sampling: its LoRA is the user's bundle, added by `edit2511`.
+        "extract-alpha" => (ALPHA_STEPS, 4., vec![]),
         "fill-lightning-4" => (4, 1., vec![A[0]]),
         "angles" => (8, 1., vec![A[3], A[1]]),
         "remove-lightning-8" => (8, 1., vec![A[1], A[2]]),
@@ -1471,6 +1609,9 @@ fn edit2511_request(req: &RunRequest, blobs: &[Vec<u8>]) -> Result<Edit2511Reque
         edit2511_pipeline::RgbImage::from_raw(b.width, b.height, bytes).ok_or_else(|| bad("invalid RGB blob"))
     };
     let suffix = req.model.strip_prefix("qwen-edit-2511/").ok_or_else(|| bad("invalid 2511 template"))?;
+    if suffix == "extract-alpha" {
+        return extract_alpha_request(req, rgb(req.image.as_ref().ok_or_else(|| bad("extract with transparency needs the picture"))?, "picture")?, steps, cfg);
+    }
     let mut references = Vec::new();
     let mut target = None;
     let mask_needed = req.task == "fill" || req.task == "expand";
@@ -1533,6 +1674,47 @@ fn edit2511_request(req: &RunRequest, blobs: &[Vec<u8>]) -> Result<Edit2511Reque
         cfg: if req.guidance > 0. { req.guidance } else { cfg },
         loras: LoraStack::default(),
         // The app's Fast draft: a first-block step cache at this threshold.
+        step_cache: req.params.get("step_cache").and_then(Value::as_f64).map(|t| t as f32),
+    })
+}
+
+/// AlphaAnything's default steps (its `adapter_config.json` says 50 for the 2511 bundle).
+pub const ALPHA_STEPS: u32 = 50;
+
+/// AlphaAnything's picture size: about 1024² in area, each side a multiple of 32, the aspect
+/// kept (`i2rgba_image_size`).
+pub fn alpha_size(width: u32, height: u32) -> (u32, u32) {
+    let scale = (1024. * 1024. / (width.max(1) as f64 * height.max(1) as f64)).sqrt();
+    let side = |v: u32| (((v as f64 * scale / 32.).round() as u32) * 32).max(32);
+    (side(width), side(height))
+}
+
+/// Extract with transparency: the whole picture at [`alpha_size`] (Lanczos, no crop) as the
+/// reference and the target's grid, the description after AlphaAnything's extraction prefix,
+/// its negative `" "` unless one is given.
+fn extract_alpha_request(req: &RunRequest, picture: edit2511_pipeline::RgbImage, steps: u32, cfg: f32) -> Result<Edit2511Request, EngineError> {
+    let bad = |message: &str| EngineError::new(ErrorKind::BadRequest, message);
+    if !req.references.is_empty() || req.mask.is_some() {
+        return Err(bad("extract with transparency takes the picture only"));
+    }
+    let description = req.prompt.trim();
+    if description.is_empty() {
+        return Err(bad("say what to extract (for example \"the dog\")"));
+    }
+    let (w, h) = alpha_size(picture.width(), picture.height());
+    let sized = if (w, h) == picture.dimensions() { picture } else { image::imageops::resize(&picture, w, h, image::imageops::FilterType::Lanczos3) };
+    Ok(Edit2511Request {
+        prompt: format!("{} {description}", qwen_image_rs::alpha_anything::EXTRACTION_PREFIX),
+        negative: if req.negative.trim().is_empty() { " ".to_string() } else { req.negative.clone() },
+        references: vec![sized.clone()],
+        target: Some(sized),
+        mask: None,
+        width: w as usize,
+        height: h as usize,
+        seed: req.seed,
+        steps: if req.steps == 0 { steps } else { req.steps } as usize,
+        cfg: if req.guidance > 0. { req.guidance } else { cfg },
+        loras: LoraStack::default(),
         step_cache: req.params.get("step_cache").and_then(Value::as_f64).map(|t| t as f32),
     })
 }
@@ -1819,6 +2001,7 @@ impl Engine for DiffusionEngine {
             Family::Moss(_) => MOSS_GUIDANCE,
             _ => 1.0,
         };
+        let steppe_ask = steppe_ask(&req.model, task, family, &req.params, req.seed)?;
         let result: Result<Vec<Picture>, EngineError> = (|| {
             self.ensure_loaded(family, progress)?;
             if cancel.load(Ordering::SeqCst) {
@@ -1872,6 +2055,7 @@ impl Engine for DiffusionEngine {
                 req.params.clone()
             };
             let loras = self.stack_for(&params)?;
+            let upscaler = self.steppe_for(steppe_ask.clone())?;
             let ref_boost = match req.params.get("ref_boost").and_then(Value::as_f64) {
                 Some(b) if b.is_finite() && (0.0..=100.0).contains(&b) => b as f32,
                 Some(b) => return Err(EngineError::new(ErrorKind::BadRequest, format!("ref_boost {b} is out of the range 0..100"))),
@@ -1904,7 +2088,7 @@ impl Engine for DiffusionEngine {
             let mut sink = |f: Frame| preview(engine_preview(f));
             let mut viewer = Previewer::new(mode, latent_space(family), self.tiny.as_ref(), &mut sink);
             let shown = (mode != PreviewMode::Off).then_some(&mut viewer as &mut dyn StepPreview);
-            let out = match (&self.resident, &batch) {
+            let out = qwen_image_rs::steppe::with_upscaler(upscaler, || match (&self.resident, &batch) {
                 (Resident::Qwen(p), Some(seeds)) => {
                     let asks: Vec<Request> =
                         ask.references.iter().zip(seeds).map(|(r, &seed)| Request { references: vec![r.clone()], seed, ..ask.clone() }).collect();
@@ -1958,7 +2142,7 @@ impl Engine for DiffusionEngine {
                 #[cfg(feature = "mlx")]
                 (Resident::Mlx(_) | Resident::Klein(_), _) => Err(EngineError::new(ErrorKind::Internal, "MLX runs before the LoRA stack")),
                 (Resident::Edit2511(_) | Resident::Layered(_) | Resident::None, _) => Err(EngineError::new(ErrorKind::Internal, "no pipeline")),
-            };
+            });
             log_previews(mode, &viewer);
             out
         })();
@@ -2670,6 +2854,113 @@ mod tests {
         assert!(lean_card(Some(24_268 << 20), Some("not a number")));
     }
 
+    /// Extract with transparency sends the whole picture at about 1024² (sides of 32), as both the
+    /// reference and the target's grid, with AlphaAnything's prefix and its 50 steps at CFG 4.
+    #[test]
+    fn an_extraction_is_alphaanythings_own_request() {
+        assert_eq!(alpha_size(1024, 1024), (1024, 1024));
+        assert_eq!(alpha_size(4000, 3000), (1184, 896));
+        assert_eq!(alpha_size(100, 5000), (160, 7232));
+        let mut r = req(TEMPLATE_EXTRACT_ALPHA, "matte");
+        r.prompt = "  the glass vase ".into();
+        r.image = Some(Blob { width: 64, height: 48, channels: 4, index: 0 });
+        let blobs = vec![vec![200u8; 64 * 48 * 4]];
+        let a = edit2511_request(&r, &blobs).unwrap();
+        let (w, h) = alpha_size(64, 48);
+        assert_eq!((a.width, a.height), (w as usize, h as usize));
+        assert_eq!(a.references.len(), 1);
+        assert_eq!(a.references[0].dimensions(), (w, h));
+        assert_eq!(a.target.as_ref().map(|t| t.dimensions()), Some((w, h)));
+        assert!(a.mask.is_none());
+        assert_eq!(a.prompt, format!("{} the glass vase", qwen_image_rs::alpha_anything::EXTRACTION_PREFIX));
+        assert_eq!((a.negative.as_str(), a.steps, a.cfg), (" ", 50, 4.));
+        r.prompt = " ".into();
+        assert!(edit2511_request(&r, &blobs).is_err(), "nothing named");
+        assert_eq!(task_of(TEMPLATE_EXTRACT_ALPHA), Some("matte"));
+    }
+
+    /// The AlphaAnything bundle is found by its config (backbone and task) under `loras/` or
+    /// `alpha_anything/`, with all three files; its LoRA runs at alpha / rank without `.alpha`
+    /// tensors.
+    #[test]
+    fn the_alphaanything_bundle_is_found_by_its_config() {
+        use qwen_image_rs::alpha_anything::find_bundle;
+        let root = std::env::temp_dir().join(format!("gn-alpha-find-{}", std::process::id()));
+        let klein = root.join("loras").join("AlphaAnything").join("flux2_klein_9b_i2rgba");
+        let qwen = root.join("alpha_anything").join("qwen_image_edit_2511_i2rgba");
+        let tensors = |names: &[&str]| {
+            let mut m = serde_json::Map::new();
+            for n in names {
+                m.insert(n.to_string(), json!({"dtype": "F32", "shape": [1], "data_offsets": [0, 4]}));
+            }
+            let header = serde_json::to_vec(&Value::Object(m)).unwrap();
+            let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+            bytes.extend(header);
+            bytes.extend([0u8; 4]);
+            bytes
+        };
+        for (dir, backbone) in [(&klein, "flux2_klein"), (&qwen, "qwen_image_edit")] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("adapter_config.json"), json!({"backbone": backbone, "task": "image_to_rgba", "lora": {"rank": 64, "alpha": 128}}).to_string()).unwrap();
+            std::fs::write(dir.join("pytorch_lora_weights.safetensors"), tensors(&["transformer.a.lora_A.weight"])).unwrap();
+        }
+        assert!(find_bundle(&root, "qwen_image_edit", "image_to_rgba").is_none(), "no alpha decoder yet");
+        std::fs::write(qwen.join("alpha_decoder.safetensors"), tensors(&["x"])).unwrap();
+        let b = find_bundle(&root, "qwen_image_edit", "image_to_rgba").unwrap();
+        assert_eq!(b.dir, qwen);
+        assert_eq!(b.lora_strength().unwrap(), 2.);
+        std::fs::write(qwen.join("pytorch_lora_weights.safetensors"), tensors(&["transformer.a.lora_A.weight", "transformer.a.alpha"])).unwrap();
+        assert_eq!(b.lora_strength().unwrap(), 1.);
+        assert!(find_bundle(&root, "qwen_image_edit", "text_to_rgba").is_none());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A Steppe ask is a 2× or 4× of a new Krea 2, MOSS or Klein picture, never beside `refine`.
+    #[test]
+    fn a_latent_upscale_names_its_space_and_passes() {
+        use qwen_image_rs::steppe::Space;
+        let p = |v: Value| std::collections::BTreeMap::from([("latent_upscale".to_string(), v)]);
+        let (space, o) = steppe_ask(TEMPLATE_KREA2, "image", Family::Krea2, &p(json!({"factor": 4})), 9).unwrap().unwrap();
+        assert_eq!((space, o.passes, o.seed, o.hff), (Space::Wan21, 2, 9, Some(0.9)));
+        let (space, o) = steppe_ask(TEMPLATE_MOSS_TURBO, "image", Family::Moss(MossVariant::Sft), &p(json!({"factor": 2, "sharpness": 0.5})), 1).unwrap().unwrap();
+        assert_eq!((space, o.passes, o.hff), (Space::Flux2, 1, Some(0.5)));
+        assert!(steppe_ask(TEMPLATE_KREA2, "image", Family::Krea2, &Default::default(), 1).unwrap().is_none());
+        assert!(steppe_ask(TEMPLATE, "image", Family::QwenImage21, &p(json!({"factor": 2})), 1).is_err(), "Qwen-Image-2.1 has its own VAE");
+        assert!(steppe_ask(TEMPLATE_KREA2_EDIT, "edit", Family::Krea2, &p(json!({"factor": 2})), 1).is_err());
+        assert!(steppe_ask(TEMPLATE_KREA2, "image", Family::Krea2, &p(json!({"factor": 3})), 1).is_err());
+        let mut both = p(json!({"factor": 2}));
+        both.insert("refine".into(), json!({"width": 2048, "height": 2048, "denoise": 0.3, "steps": 4}));
+        assert!(steppe_ask(TEMPLATE_KREA2, "image", Family::Krea2, &both, 1).is_err());
+    }
+
+    /// The Steppe folder is read by each file's own header: the space's single-step file, the
+    /// larger first; files of the other space and other files are passed over.
+    #[test]
+    fn the_steppe_file_is_found_by_its_header() {
+        use qwen_image_rs::steppe::Space;
+        let root = std::env::temp_dir().join(format!("gn-steppe-find-{}", std::process::id()));
+        let dir = root.join(STEPPE_DIR);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let write = |path: PathBuf, space: &str, kind: &str, pad: usize| {
+            let meta = json!({"__metadata__": {"steppe.format": "1", "steppe.latent_space": space, "steppe.kind": kind, "steppe.model_config": "{}"}});
+            let mut header = serde_json::to_vec(&meta).unwrap();
+            header.extend(std::iter::repeat_n(b' ', pad));
+            let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+            bytes.extend(header);
+            std::fs::write(path, bytes).unwrap();
+        };
+        write(dir.join("steppe_wan_2_1_20M_1step.safetensors"), "wan_2_1", "single_step", 0);
+        write(dir.join("sub").join("steppe_wan_2_1_200M_1step.safetensors"), "wan_2_1", "single_step", 4096);
+        write(dir.join("steppe_wan_2_1_200M_base.safetensors"), "wan_2_1", "flow", 8192);
+        write(dir.join("steppe_flux_2_200M_1step.safetensors"), "flux_2", "single_step", 0);
+        std::fs::write(dir.join("notes.txt"), "x").unwrap();
+        let wan = find_steppe(&root, Space::Wan21).unwrap();
+        assert!(wan.ends_with("sub/steppe_wan_2_1_200M_1step.safetensors"), "{}", wan.display());
+        assert!(find_steppe(&root, Space::Flux2).unwrap().ends_with("steppe_flux_2_200M_1step.safetensors"));
+        std::fs::remove_dir_all(&root).ok();
+        assert!(find_steppe(&root, Space::Wan21).is_none());
+    }
+
     #[test]
     fn a_cpu_engine_never_gives_way_to_sam() {
         // Nothing resident (and no CUDA): the perception engine has the card to itself already.
@@ -2763,7 +3054,7 @@ mod edit2511_tests {
     fn graph_defaults_order_and_routing() {
         use qwen_image_rs::edit2511_files::ADAPTER_NAMES as A;
         let templates: Vec<_> = TEMPLATES.iter().filter(|(_, _, f)| *f == Family::Edit2511).collect();
-        assert_eq!(templates.len(), 13);
+        assert_eq!(templates.len(), 14);
         for (id, task, _) in templates {
             assert_eq!(task_of(id), Some(*task));
             assert!(edit2511_defaults(id).is_some());
@@ -2771,6 +3062,7 @@ mod edit2511_tests {
         assert_eq!(edit2511_defaults("qwen-edit-2511/angles"), Some((8, 1., vec![A[3], A[1]])));
         assert_eq!(edit2511_defaults("qwen-edit-2511/remove-lightning-8"), Some((8, 1., vec![A[1], A[2]])));
         assert_eq!(edit2511_defaults("qwen-edit-2511/edit"), Some((40, 4., vec![])));
+        assert_eq!(edit2511_defaults(TEMPLATE_EXTRACT_ALPHA), Some((50, 4., vec![])));
     }
     #[test]
     fn angles_setup_picks_the_lightning_and_strengths() {

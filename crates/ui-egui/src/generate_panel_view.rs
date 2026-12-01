@@ -469,6 +469,19 @@ pub(super) fn settings(app: &mut PhotocraftApp, ui: &mut egui::Ui, t: &Tokens, m
                 }
             }
         });
+        // Steppe's latent upscale on the templates whose latents it knows.
+        if super::OFFERS_UPSCALE && photocraft_engine::generate_cmds::takes_latent_upscale(template) {
+            setting_row(ui, tl!("Upscale"), |ui| {
+                let options = [
+                    Seg::new(1u8, tl!("Off")),
+                    Seg::new(2u8, "2×").tip(tl!("Twice the size from the finished picture, in under a second (Steppe)")),
+                    Seg::new(4u8, "4×").tip(tl!("Four times the size: Steppe twice")),
+                ];
+                if let Some(f) = segmented(ui, &app.ui.generate.upscale, &options, 0.0) {
+                    app.ui.generate.upscale = f;
+                }
+            });
+        }
         // What it will make, on the template's grid (Quality Best renders Krea 2 at about 2 MP).
         let (w, h) = image_size(app);
         let (w, h) = photocraft_engine::generate_cmds::image_quality_size(
@@ -477,6 +490,8 @@ pub(super) fn settings(app: &mut PhotocraftApp, ui: &mut egui::Ui, t: &Tokens, m
             w,
             h,
         );
+        let k = u32::from(super::upscale_factor(app).unwrap_or(1));
+        let (w, h) = (w * k, h * k);
         setting_row(ui, "", |ui| {
             ui.label(RichText::new(format!("{w} × {h} px")).small().color(t.text_faint));
         });

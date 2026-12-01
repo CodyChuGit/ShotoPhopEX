@@ -23,6 +23,10 @@ pub(crate) const REMOVE_BG: &str = "generate.removeBackground";
 
 pub(crate) const DEFAULT_MATTE_TEMPLATE: &str = "qwen-2.1/matte";
 
+/// Extract with Transparency: Qwen-Image-Edit-2511 with AlphaAnything's adapter, a matte with
+/// see-through alpha (glass, smoke) in about a minute; chosen in the model picker, never `auto`.
+pub(crate) const EXTRACT_ALPHA_TEMPLATE: &str = "qwen-edit-2511/extract-alpha";
+
 /// ComfyUI's official background-removal instruction for Qwen-Image-2.1, sent when the prompt
 /// does not name a subject (it opens with an imperative verb, so the template passes it through).
 pub(crate) const MATTE_DEFAULT_PROMPT: &str = "Remove the background, and output a PNG image";
@@ -190,6 +194,8 @@ pub(super) fn run_remove_bg(s: &mut Session, p: &Value) -> Result<Value> {
             let prompt = match (segment, subject.is_empty(), named) {
                 (true, true, _) => SUBJECT_PROMPT.to_string(),
                 (false, true, Some(n)) => n,
+                // AlphaAnything is prompted with a description of the thing, not an instruction.
+                (false, true, None) if template_id == EXTRACT_ALPHA_TEMPLATE => SUBJECT_PROMPT.to_string(),
                 (false, true, None) => MATTE_DEFAULT_PROMPT.to_string(),
                 (_, false, _) => subject.clone(),
             };

@@ -682,7 +682,8 @@ impl MossPipeline {
             crate::device::trim_pool(&self.dev);
         }
         let t0 = Instant::now();
-        let img = self.vae.decode(&x)?;
+        // Steppe's 2× (or 4×) of the finished latent when the request asked for it (`crate::steppe`).
+        let img = crate::steppe::decode_upscaled(crate::steppe::Space::Flux2, &x, vae::SCALE, 64, &|z| self.vae.decode(z))?;
         self.dev.synchronize()?;
         timings.decode_s = t0.elapsed().as_secs_f32();
         let (pw, ph, mut rgba) = vae::to_rgba_u8(&img)?;

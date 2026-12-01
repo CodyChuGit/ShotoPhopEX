@@ -372,6 +372,20 @@ impl WanEncoder {
     }
 }
 
+/// Where [`WanVae::decode_tapped`] shows a decoder feature. Up stages count from the bottleneck
+/// (0) to full size (3), three residual blocks each; stages 0-2 end in an upsampling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecodeTap {
+    /// After `decoder.conv1` (384 channels, latent size).
+    ConvIn,
+    /// After middle residual block 0 or 1.
+    Mid(usize),
+    /// After residual block `res` of up stage `stage`.
+    Up { stage: usize, res: usize },
+    /// After up stage `stage`'s upsampling (twice the size, half the channels).
+    UpSampled { stage: usize },
+}
+
 /// The decoder: `conv2` (the VAE's post-quantisation 1×1), `conv1`, the middle, the upsamples,
 /// the head.
 pub struct WanVae {
@@ -496,16 +510,37 @@ impl WanVae {
     /// `(B, image_channels, 8h, 8w)`. Raw output is nominally `[-1, 1]` but is not clamped.
     /// Computation uses the weights' dtype (norms and attention scores in f32); output is f32.
     pub fn decode(&self, z: &Tensor) -> Result<Tensor> {
+        self.decode_tapped(z, &mut |_, _| Ok(()))
+    }
+
+    /// [`Self::decode`], showing `tap` the decoder's features as they are made (in the weights'
+    /// dtype): after `conv1`, after each middle residual block (the second after the attention),
+    /// after each up stage's residual blocks and after its upsampling. AlphaAnything's alpha
+    /// branch reads these one way; the picture is the same either way.
+    pub fn decode_tapped(&self, z: &Tensor, tap: &mut dyn FnMut(DecodeTap, &Tensor) -> Result<()>) -> Result<Tensor> {
         let z = z.to_device(&self.device)?.to_dtype(self.dtype)?;
         let mut x = self.conv1.forward(&self.conv2.forward(&z)?)?;
+        tap(DecodeTap::ConvIn, &x)?;
         x = self.middle.0.forward(&x)?;
+        tap(DecodeTap::Mid(0), &x)?;
         x = self.middle.1.forward(&x)?;
         x = self.middle.2.forward(&x)?;
+        tap(DecodeTap::Mid(1), &x)?;
+        let (mut stage, mut res) = (0usize, 0usize);
         for u in &self.ups {
-            x = match u {
-                Up::Res(r) => r.forward(&x)?,
-                Up::Sample(s) => s.forward(&x)?,
-            };
+            match u {
+                Up::Res(r) => {
+                    x = r.forward(&x)?;
+                    tap(DecodeTap::Up { stage, res }, &x)?;
+                    res += 1;
+                }
+                Up::Sample(s) => {
+                    x = s.forward(&x)?;
+                    tap(DecodeTap::UpSampled { stage }, &x)?;
+                    stage += 1;
+                    res = 0;
+                }
+            }
         }
         let x = silu(&self.head_norm.forward(&x)?)?;
         Ok(self.head_conv.forward(&x)?.to_dtype(DType::F32)?)

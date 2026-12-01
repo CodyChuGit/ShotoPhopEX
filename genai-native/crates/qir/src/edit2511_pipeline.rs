@@ -267,11 +267,47 @@ impl Edit2511Pipeline {
         &self,
         req: &Edit2511Request,
         progress: impl FnMut(usize, usize),
-        mut preview: Option<&mut dyn crate::preview::StepPreview>,
+        preview: Option<&mut dyn crate::preview::StepPreview>,
         cancel: &AtomicBool,
     ) -> Result<RgbImage> {
+        self.sample_previewed(req, progress, preview, cancel, rgb_decode)
+    }
+
+    /// [`Self::generate_previewed`], decoded to straight RGBA through AlphaAnything's alpha
+    /// branch (`alpha`, loaded for this pipeline's device and dtype): the request carries the
+    /// AlphaAnything LoRA and its extraction prompt.
+    pub fn generate_rgba_previewed(
+        &self,
+        req: &Edit2511Request,
+        alpha: &crate::alpha_anything::AlphaDecoder,
+        progress: impl FnMut(usize, usize),
+        preview: Option<&mut dyn crate::preview::StepPreview>,
+        cancel: &AtomicBool,
+    ) -> Result<image::RgbaImage> {
+        self.sample_previewed(req, progress, preview, cancel, |vae, z, observe| {
+            let (rgb, a) = alpha.decode_rgba(vae, z)?;
+            observe("decoded", &rgb)?;
+            observe("alpha", &a)?;
+            let (w, h, bytes) = crate::alpha_anything::to_rgba_u8(&rgb, &a)?;
+            image::RgbaImage::from_raw(w as u32, h as u32, bytes).ok_or_else(|| anyhow::anyhow!("invalid RGBA bytes"))
+        })
+    }
+
+    /// The device and dtype the VAE (and so an alpha branch beside it) runs in.
+    pub fn vae_placement(&self) -> (Device, DType) {
+        (self.device.clone(), self.dtype)
+    }
+
+    fn sample_previewed<T>(
+        &self,
+        req: &Edit2511Request,
+        progress: impl FnMut(usize, usize),
+        mut preview: Option<&mut dyn crate::preview::StepPreview>,
+        cancel: &AtomicBool,
+        finish: impl FnOnce(&WanVae, &Tensor, &mut dyn FnMut(&str, &Tensor) -> Result<()>) -> Result<T>,
+    ) -> Result<T> {
         let steps = req.steps;
-        self.generate_observed(req, progress, cancel, |name, t| {
+        self.sample(req, progress, cancel, |name, t| {
             let step = name.strip_prefix("step_").and_then(|r| r.strip_suffix(".denoised")).and_then(|n| n.parse::<usize>().ok());
             if let (Some(p), Some(i)) = (preview.as_deref_mut(), step) {
                 if p.wants(i + 1, steps) {
@@ -282,16 +318,29 @@ impl Edit2511Pipeline {
                 }
             }
             Ok(())
-        })
+        }, finish)
     }
     /// Expose sampler boundaries for oracle-velocity and full-route comparisons.
     pub fn generate_observed(
         &self,
         req: &Edit2511Request,
+        progress: impl FnMut(usize, usize),
+        cancel: &AtomicBool,
+        observe: impl FnMut(&str, &Tensor) -> Result<()>,
+    ) -> Result<RgbImage> {
+        self.sample(req, progress, cancel, observe, rgb_decode)
+    }
+
+    /// Sample the request's latent, then hand the VAE and the raw (VAE-space) latent
+    /// `(1, 16, h, w)` to `finish`.
+    fn sample<T>(
+        &self,
+        req: &Edit2511Request,
         mut progress: impl FnMut(usize, usize),
         cancel: &AtomicBool,
         mut observe: impl FnMut(&str, &Tensor) -> Result<()>,
-    ) -> Result<RgbImage> {
+        finish: impl FnOnce(&WanVae, &Tensor, &mut dyn FnMut(&str, &Tensor) -> Result<()>) -> Result<T>,
+    ) -> Result<T> {
         let check = || {
             anyhow::ensure!(!cancel.load(Ordering::Relaxed), "2511 cancelled");
             Ok(())
@@ -499,12 +548,17 @@ impl Edit2511Pipeline {
         check()?;
         mark("denoise workspace release")?;
         let vae = self.vae()?;
-        let decoded = vae.decode(&vae.denormalize(&latent.squeeze(2)?)?)?;
-        observe("decoded", &decoded)?;
-        let image = rgb_image(&((decoded.squeeze(0)?.permute((1, 2, 0))? + 1.)? / 2.)?)?;
+        let out = finish(&vae, &vae.denormalize(&latent.squeeze(2)?)?, &mut observe)?;
         mark("VAE load + decode + readback")?;
-        Ok(image)
+        Ok(out)
     }
+}
+
+/// The plain picture from a raw latent.
+fn rgb_decode(vae: &WanVae, z: &Tensor, observe: &mut dyn FnMut(&str, &Tensor) -> Result<()>) -> Result<RgbImage> {
+    let decoded = vae.decode(z)?;
+    observe("decoded", &decoded)?;
+    rgb_image(&((decoded.squeeze(0)?.permute((1, 2, 0))? + 1.)? / 2.)?)
 }
 
 /// Keep adapter files off CUDA during encoder staging.
