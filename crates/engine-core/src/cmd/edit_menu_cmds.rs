@@ -24,6 +24,16 @@ use crate::{EngineError, Result, Session};
 
 pub use crate::state::{CustomShape, EditState, FadeSource, FadeTarget, FindCursor};
 
+/// Edit › Fade's menu label, as the reference application shows it (#13803): `Fade <history name
+/// of the step it fades>…` (`Fade Invert…`, `Fade Gaussian Blur…`) while Fade can run, plain
+/// `Fade…` when it can't.
+pub fn fade_menu_label(s: &Session) -> String {
+    match s.edit_state.fade.as_ref().filter(|_| can_fade(s).is_ok()) {
+        Some(f) => format!("Fade {}…", f.label),
+        None => "Fade…".into(),
+    }
+}
+
 /// Commands whose result Edit › Fade can blend back against the previous state.
 fn fadeable(id: &str) -> bool {
     id.starts_with("filter.")
@@ -150,12 +160,20 @@ fn pixel_layer(s: &Session) -> std::result::Result<LayerId, String> {
 fn pixel_layer_id(s: &Session, id: LayerId) -> std::result::Result<LayerId, String> {
     let d = s.active().ok_or("no document open")?;
     let l = d.doc.layer(id).ok_or("no active layer")?;
-    if !matches!(l.content, LayerContent::Raster(_)) {
-        return Err(format!("active layer is {} {} layer, not a pixel layer", l.content.article(), l.content.kind_name()));
-    }
+    any_pixel_layer_id(s, id)?;
     let locks = d.doc.effective_locks(id);
     if locks.all || locks.pixels {
         return Err(format!("the layer \"{}\" is locked", l.name));
+    }
+    Ok(id)
+}
+
+/// `id` if it is a pixel layer of the active document, locked or not.
+fn any_pixel_layer_id(s: &Session, id: LayerId) -> std::result::Result<LayerId, String> {
+    let d = s.active().ok_or("no document open")?;
+    let l = d.doc.layer(id).ok_or("no active layer")?;
+    if !matches!(l.content, LayerContent::Raster(_)) {
+        return Err(format!("active layer is {} {} layer, not a pixel layer", l.content.article(), l.content.kind_name()));
     }
     Ok(id)
 }
@@ -304,8 +322,10 @@ mod presets;
 mod purge;
 
 pub(crate) use content_aware::channel_mask;
-pub use content_aware::{CafPlan, FillEdit, MAX_CAF_EDITS, MAX_CAF_POINTS, SelOp, content_aware_plan, content_aware_plan_with};
-use content_aware::{can_caf, can_generative_remove, content_aware_fill, delete_and_fill, generative_remove};
+pub use content_aware::{
+    CAF_LOCKED_GROUP, CAF_LOCKED_OUTPUT, CafPlan, FillEdit, MAX_CAF_EDITS, MAX_CAF_POINTS, SelOp, content_aware_plan, content_aware_plan_with,
+};
+use content_aware::{can_caf, can_caf_workspace, can_generative_remove, content_aware_fill, delete_and_fill, generative_remove};
 pub use content_aware_scale::ContentAwareScalePreview;
 use content_aware_scale::content_aware_scale;
 pub use fade::{FadePreview, fade_preview, fade_surface};
@@ -313,7 +333,7 @@ use fade::{can_fade, fade};
 pub use find_replace::find_matches;
 use find_replace::{can_find_replace, find_replace};
 pub(crate) use presets::current_path;
-pub use presets::{PRESET_FORMAT, PresetFile};
+pub use presets::{PRESET_FORMAT, PresetFile, custom_shape_path};
 use presets::{can_define_shape, define_brush_preset, define_custom_shape, preset_manager};
 use purge::{can_purge_all, can_purge_clipboard, can_purge_histories, can_purge_undo, purge};
 
@@ -324,7 +344,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Fade…",
             ["Edit"],
             Some("Cmd+Shift+F"),
-            r##"{"opacity":0..100=100,"mode":"normal|dissolve|darken|multiply|colorBurn|linearBurn|darkerColor|lighten|screen|colorDodge|linearDodge|lighterColor|overlay|softLight|hardLight|vividLight|linearLight|pinLight|hardMix|difference|exclusion|subtract|divide|hue|saturation|color|luminosity"}"##,
+            r##"{"opacity":0..100 (whole %)=100,"mode":"normal|dissolve|darken|multiply|colorBurn|linearBurn|darkerColor|lighten|screen|colorDodge|linearDodge|lighterColor|overlay|softLight|hardLight|vividLight|linearLight|pinLight|hardMix|difference|exclusion|subtract|divide|hue|saturation|color|luminosity"}"##,
             can_fade,
             fade
         ),
@@ -341,7 +361,7 @@ pub fn specs() -> Vec<CommandSpec> {
             ["Edit"],
             None,
             r##"{"sampling":"auto|rectangular|custom","margin":px?,"area":[x,y,w,h]?,"channel":index|name?,"samplingStrokes":[{"mode":"add|subtract","size":px,"points":[[x,y],…]}]? (the workspace's Sampling Brush, after the sampling option's area; added strokes may lie outside the window),"fillEdits":[{"op":"new|add|subtract|intersect","points":[[x,y],…]}|{"op":"expand|contract","by":px}]? (the workspace's lasso edits of the fill area, in order),"sampleAllLayers":bool=false,"colorAdaptation":"default|none|high|veryHigh","rotationAdaptation":"none|low|medium|high|full","scale":bool=false,"mirror":bool=false,"output":"current|new|duplicate","layer":id|name?=active (the layer filled and sampled),"seed":u64=1,"generative":bool=false (ShotoPhopEX: the fill through the generative model, as Generative Fill with an instruction to continue the surroundings into the selection: the result is a masked layer above the active one, whatever `output` says; the classical fill when the native worker is not configured),"erase":bool=false (generative: the selection flattened to grey in the request; off, since the model paints such a hole back as a grey panel),"enhance":bool=true (generative: the vision-language model names what is in the selection first, "remove the gold necklace…", which removes what the generic wording leaves),"variations":1..4=2 (generative: seeds run; the result whose fill matches its edge best is shown, the others are hidden variations),"prefill":bool=true (generative: the selection smoothed over in the picture the model sees, so an edit model has nothing to copy; measured on real photographs, where it lifted the removals from 27 to 35 of 48),"keepObject":bool=false (generative: what was removed kept as its own masked layer above the fill, named after it, the same size, so it can be moved or something put behind it; the result's objectLayer),"shadow":bool=true (generative, Qwen-Image-2.1 routes: the shadow or reflection the model removed with the object, where it touches the hole, is taken too),"removeMargin":0..1=0.25 (generative: the context the request takes around the hole, in its longer side),"nameShadow":bool=false (generative, Qwen-Image-2.1 routes: the named object is asked for "and its shadow"),"loras":{[{"file":name,"strength":-4..4=1}]?} (generative: LoRA files for the native engine, as generate.fill)}"##,
-            can_caf,
+            can_caf_workspace,
             content_aware_fill
         ),
         spec!("edit.deleteAndFillSelection", "Delete and Fill Selection", [], None, "{}", can_caf, delete_and_fill),
@@ -369,7 +389,7 @@ pub fn specs() -> Vec<CommandSpec> {
             ["Edit"],
             None,
             r##"{"name":text}"##,
-            |s| if s.is_enabled("brush.defineFromSelection") { Ok(()) } else { Err("select pixels to define a brush from".into()) },
+            |s| s.disabled_reason("brush.defineFromSelection").map_or(Ok(()), Err),
             define_brush_preset
         ),
         spec!(
@@ -402,7 +422,8 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "edit.presets.exportImportPresets",
             "Export/Import Presets…",
-            ["Edit", "Presets"],
+            // No menu item: the reference application has none (#14625). Automation only.
+            [],
             None,
             r##"{"action":"export|import","kinds":["brushes","customShapes","tools"]?,"data":json (import),"includeBuiltins":bool=false}"##,
             always,

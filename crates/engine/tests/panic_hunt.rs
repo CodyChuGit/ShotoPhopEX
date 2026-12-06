@@ -64,9 +64,10 @@ fn run_guarded(id: &str, p: &Value) -> Result<(), String> {
     }
 }
 
-#[test]
-#[ignore = "slow full-registry fuzz; run with --ignored"]
-fn no_command_panics_or_hangs_on_adversarial_params() {
+const SHARDS: usize = 8;
+
+fn run_panic_hunt_shard(shard: usize) {
+    assert!(shard < SHARDS);
     let params: Vec<Value> = vec![
         json!({}),
         json!({"x": -9, "y": -9, "radius": 0, "amount": 0, "angle": 0, "opacity": 0, "scale": 0, "levels": 0, "tolerance": 0, "gamma": 0, "layer": 999999, "channel": 999, "index": 999999, "count": 0}),
@@ -79,11 +80,11 @@ fn no_command_panics_or_hangs_on_adversarial_params() {
         json!({"subtractPoints": "none", "order": ["-"], "labMinimum": [0, 0, 0], "labMaximum": [100, 0, 0]}),
     ];
     let mut bad: Vec<String> = Vec::new();
-    for spec in command_specs() {
+    for (idx, spec) in command_specs().iter().enumerate() {
         // Get AI Models downloads gigabytes from Hugging Face and NVIDIA into the Models folder
         // (or Documents) as a background job: never start it here. Its params are checked in
         // model_packs' own tests.
-        if spec.id == photocraft_engine::model_packs::GET {
+        if idx % SHARDS != shard || spec.id == photocraft_engine::model_packs::GET {
             continue;
         }
         for p in &params {
@@ -102,8 +103,27 @@ fn no_command_panics_or_hangs_on_adversarial_params() {
             }
         }
     }
-    assert!(bad.is_empty(), "{} commands panicked:\n{}", bad.len(), bad.join("\n"));
+    assert!(bad.is_empty(), "shard {shard}: {} commands panicked:\n{}", bad.len(), bad.join("\n"));
 }
+
+macro_rules! panic_hunt_shard {
+    ($name:ident, $shard:expr) => {
+        #[test]
+        #[ignore = "slow full-registry fuzz; run with --ignored"]
+        fn $name() {
+            run_panic_hunt_shard($shard);
+        }
+    };
+}
+
+panic_hunt_shard!(panic_hunt_shard_0, 0);
+panic_hunt_shard!(panic_hunt_shard_1, 1);
+panic_hunt_shard!(panic_hunt_shard_2, 2);
+panic_hunt_shard!(panic_hunt_shard_3, 3);
+panic_hunt_shard!(panic_hunt_shard_4, 4);
+panic_hunt_shard!(panic_hunt_shard_5, 5);
+panic_hunt_shard!(panic_hunt_shard_6, 6);
+panic_hunt_shard!(panic_hunt_shard_7, 7);
 
 /// #4982: a panic the code under test contains still fails the run; a graceful `Err` does not.
 #[test]

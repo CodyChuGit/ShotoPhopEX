@@ -3,7 +3,7 @@
 use craft::behavior::IconId;
 use craft::ui::buttons::{Button, IconButton};
 use craft::ui::choice::Segmented;
-use craft::ui::contract::{Bind, Entry, Props as _, Show as _, Trigger, clicked};
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, Trigger, bind_tracked, clicked};
 use craft::ui::display::Divider;
 use craft::ui::menu::Menu;
 use craft::ui::runtime::access::PopupKind;
@@ -19,7 +19,7 @@ use crate::state::ObjectFinderMode;
 /// Quality choice beside it.
 fn select_subject(ui: &mut egui::Ui, app: &mut PhotocraftApp, empty: &str) {
     let qualities = [Entry::new(false, tl!("Fast")), Entry::new(true, tl!("High Quality"))];
-    choose(ui, tl!("Select Subject quality"), &mut app.ui.tool_options.subject_hq, &qualities, true, None);
+    choose(ui, tl!("Select Subject quality"), bind_tracked!(app.ui.tool_options => subject_hq), &qualities, true, None);
     if clicked(&Button::new(tl!("Select Subject")).show(ui)) {
         let r = crate::retouch_ui::select_subject(app);
         crate::retouch_ui::report_smart_result(app, r, empty);
@@ -28,9 +28,9 @@ fn select_subject(ui: &mut egui::Ui, app: &mut PhotocraftApp, empty: &str) {
 
 /// Quick Selection's options.
 pub(super) fn quick_selection(ui: &mut egui::Ui, app: &mut PhotocraftApp) -> Option<RangeAlert> {
-    let o = &mut app.ui.tool_options;
-    check(ui, tl!("Sample All Layers"), &mut o.sample_all.quick_selection, true, None);
-    check(ui, tl!("Enhance Edge"), &mut o.enhance_edge, true, None);
+    let (sample_all, enhance_edge) = bind_tracked!(app.ui.tool_options => sample_all.quick_selection, enhance_edge);
+    check(ui, tl!("Sample All Layers"), sample_all, true, None);
+    check(ui, tl!("Enhance Edge"), enhance_edge, true, None);
     // ShotoPhopEX: with a generative server the stroke goes to SAM 3.1 (`quick_select_detector`).
     if crate::retouch_ui::server_configured(app) {
         hint(ui, tl!("Paint over an object to select it"));
@@ -65,13 +65,14 @@ fn finder_buttons(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         Entry::new(GearOption::Manual, tl!("Manual Refresh").to_string()).checked(!auto),
     ];
     let picked = Menu::new(label).opened_by(&button, Trigger::Press).pick(ui, &entries).picked;
-    let o = &mut app.ui.tool_options;
-    match picked {
-        Some(GearOption::Finder) => o.object_finder = !o.object_finder,
-        Some(GearOption::Subtract) => o.object_subtract = !o.object_subtract,
-        Some(GearOption::Auto) => o.object_finder_mode = ObjectFinderMode::Auto,
-        Some(GearOption::Manual) => o.object_finder_mode = ObjectFinderMode::Manual,
-        None => {}
+    if let Some(picked) = picked {
+        let o = &mut app.ui.tool_options;
+        match picked {
+            GearOption::Finder => o.object_finder = !o.object_finder,
+            GearOption::Subtract => o.object_subtract = !o.object_subtract,
+            GearOption::Auto => o.object_finder_mode = ObjectFinderMode::Auto,
+            GearOption::Manual => o.object_finder_mode = ObjectFinderMode::Manual,
+        }
     }
     if clicked(&refresh) {
         crate::object_finder::refresh(app);
@@ -84,9 +85,9 @@ pub(super) fn object_selection(ui: &mut egui::Ui, app: &mut PhotocraftApp) -> Op
     crate::panels::options_bar::selection::operation_segments(app, ui, true);
     Divider::vertical().show(ui);
     finder_buttons(app, ui);
-    let o = &mut app.ui.tool_options;
-    check(ui, tl!("Sample All Layers"), &mut o.sample_all.object_selection, true, None);
-    check(ui, tl!("Hard Edge"), &mut o.object_hard_edge, true, None);
+    let (sample_all, hard_edge) = bind_tracked!(app.ui.tool_options => sample_all.object_selection, object_hard_edge);
+    check(ui, tl!("Sample All Layers"), sample_all, true, None);
+    check(ui, tl!("Hard Edge"), hard_edge, true, None);
     if crate::retouch_ui::server_configured(app) {
         Divider::vertical().show(ui);
         detector_options(ui, app);
@@ -101,15 +102,15 @@ pub(super) fn object_selection(ui: &mut egui::Ui, app: &mut PhotocraftApp) -> Op
 /// Parts takes the piece under the pointer; Next Match cycles what a click could mean; Widen,
 /// Fill Holes and Soften are the inpainting workflows' mask stack; the text field selects by phrase.
 fn detector_options(ui: &mut egui::Ui, app: &mut PhotocraftApp) {
-    let o = &mut app.ui.tool_options;
     let modes = [Entry::new(false, tl!("New")), Entry::new(true, tl!("Refine"))];
-    if let Some(on) = Segmented::new(tl!("Detector mode"), Bind::given(o.object_refine), &modes).show(ui).value().copied() {
-        o.object_refine = on;
+    let refine = app.ui.tool_options.object_refine;
+    if let Some(on) = Segmented::new(tl!("Detector mode"), Bind::given(refine), &modes).show(ui).value().copied() {
+        app.ui.tool_options.object_refine = on;
     }
     check(
         ui,
         tl!("Parts"),
-        &mut o.object_parts,
+        bind_tracked!(app.ui.tool_options => object_parts),
         true,
         Some(tl!("Select a part of what is under the pointer (a piece of clothing) instead of the whole figure")),
     );
@@ -118,15 +119,30 @@ fn detector_options(ui: &mut egui::Ui, app: &mut PhotocraftApp) {
             .tooltip(tl!("Swap the last click's object for the next thing it could mean (the whole, a part, a smaller part)"))
             .show(ui),
     );
-    check(ui, tl!("Refine edge"), &mut o.refine_edge, true, Some(tl!("Soften the detector's hard edge from the pixels (hair, fur)")));
-    let _ = number(tl!("Widen"), &mut o.object_widen, -64.0..=256.0)
+    check(
+        ui,
+        tl!("Refine edge"),
+        bind_tracked!(app.ui.tool_options => refine_edge),
+        true,
+        Some(tl!("Soften the detector's hard edge from the pixels (hair, fur)")),
+    );
+    let _ = number(tl!("Widen"), bind_tracked!(app.ui.tool_options => object_widen), -64.0..=256.0)
         .unit("px")
         .whole()
         .tooltip(tl!("Widen the object's mask by this many pixels (negative shrinks it)"))
         .show(ui);
-    check(ui, tl!("Fill Holes"), &mut o.object_fill_holes, true, Some(tl!("Fill the gaps the object's mask encloses")));
-    let _ = number(tl!("Soften"), &mut o.object_soften, 0.0..=64.0).unit("px").whole().tooltip(tl!("Feather the mask's edge by this many pixels")).show(ui);
-    let typed = TextField::new(tl!("Select by text"), Bind::bound(&mut o.select_text)).placeholder(tl!("Select by text…")).width_chars(16).submits().show(ui);
+    check(ui, tl!("Fill Holes"), bind_tracked!(app.ui.tool_options => object_fill_holes), true, Some(tl!("Fill the gaps the object's mask encloses")));
+    let _ = number(tl!("Soften"), bind_tracked!(app.ui.tool_options => object_soften), 0.0..=64.0)
+        .unit("px")
+        .whole()
+        .tooltip(tl!("Feather the mask's edge by this many pixels"))
+        .show(ui);
+    let typed = TextField::new(tl!("Select by text"), bind_tracked!(app.ui.tool_options => select_text))
+        .placeholder(tl!("Select by text…"))
+        .width_chars(16)
+        .submits()
+        .show(ui);
+    let o = &app.ui.tool_options;
     let by_text = typed.submitted && !o.select_text.trim().is_empty();
     hint(ui, if o.object_refine { tl!("Click to include a spot, Alt-click to exclude one") } else { tl!("Click an object, or drag a box around it") });
     if next {
