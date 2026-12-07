@@ -670,7 +670,7 @@ fn run_select(s: &mut Session, cmd: &str, p: &Value, label_prefix: &str) -> Resu
             let mut mask = pick(&instances, instance, n, &shown)?;
             if refine {
                 ctx.progress(0.97, "Refining edge");
-                mask = matte_or_refine(backend.as_ref(), doc, *active, all_layers, mask, area, hq_edges, ctx)?.0;
+                mask = matte_or_refine(backend.as_ref(), doc, *active, all_layers, mask, hq_edges, ctx)?.0;
             }
             let mask = finish_coverage(mask, area, grow, fill_holes, soften);
             doc.selection = sel::combine(doc.selection.as_ref(), &mask, area, mode);
@@ -1277,17 +1277,18 @@ pub(crate) fn picture_rgba(doc: &Document, active: Option<LayerId>, all_layers: 
 /// A detector mask's soft edge: ViTMatte's when the server has it (hair strand by strand),
 /// else the classical edge refinement ([`refine_coverage`]). Specks the matting left away
 /// from the mask are cleared ([`despeckle_alpha`]); every part of the mask itself stays, so a
-/// small second subject the detector found is never lost.
+/// small second subject the detector found is never lost. `cov` is canvas-sized; with `hq`
+/// the edge is PixelMatte's where served ([`vitmatte_alphas`]).
 pub(crate) fn matte_or_refine(
     backend: &dyn photocraft_genai::GenerativeBackend,
     doc: &Document,
     active: Option<LayerId>,
     all_layers: bool,
     cov: Vec<f32>,
-    area: Rect,
     hq: bool,
     ctx: &JobCtx,
 ) -> Result<(Vec<f32>, bool)> {
+    let area = doc.bounds();
     let (bounds, n) = coverage_bounds(&cov, area);
     if n > 0 {
         let picture = picture_rgba(doc, active, all_layers);
