@@ -206,6 +206,7 @@ pub fn option_keys(tool: Tool) -> &'static [&'static str] {
                 object_finder,
                 select_text,
                 refine_edge,
+                hq_edges,
                 object_refine,
                 object_widen,
                 object_fill_holes,

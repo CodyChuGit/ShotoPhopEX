@@ -11,6 +11,7 @@
 //! - vae: `AutoencoderKLQwenImage21` (64-ch RGBA, 16x) — [`model::vae`]
 //! - scheduler: `FlowMatchEulerDiscreteScheduler` — [`model::scheduler`]
 
+pub mod alpha_anything;
 pub mod comfy;
 pub mod comfy_files;
 pub mod comfy_int8;
@@ -52,6 +53,7 @@ pub mod model;
 pub mod moss;
 pub mod nvfp4;
 pub mod pipeline;
+pub mod pixelmatte;
 pub mod preview;
 pub mod profile;
 pub mod q8;
@@ -62,6 +64,7 @@ pub mod sage;
 #[cfg(feature = "sage2")]
 pub mod sage2;
 pub mod seed;
+pub mod steppe;
 #[cfg(feature = "convrot")]
 pub mod vae_conv;
 #[cfg(feature = "fusednorm")]

@@ -641,7 +641,11 @@ pub fn select_subject(app: &mut PhotocraftApp) -> Result<Value, String> {
         {
             return Ok(v);
         }
-        if let Ok(v) = app.run("select.subjectML", json!({"refine": refine})) {
+        let mut q = json!({"refine": refine});
+        if crate::object_select::hq_edges(app) {
+            q["edges"] = json!("hq");
+        }
+        if let Ok(v) = app.run("select.subjectML", q) {
             return Ok(v);
         }
     }
@@ -1293,6 +1297,13 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, tool: Tool) -> bo
 
 /// Options bar › Object Selection: with a generative server, the detector's controls (ShotoPhopEX).
 fn object_selection_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, server: bool) {
+    // HQ edges shows once the server has said it serves PixelMatte (asked once, in the
+    // background, the first time these options show with a server).
+    if server {
+        crate::generate_panel::load_catalog(app);
+        crate::generate_panel::probe_once(app);
+    }
+    let served_hq = server && crate::object_select::hq_edges_served(app);
     let o = &mut app.ui.tool_options;
     crate::widgets::checkbox(ui, &mut o.sample_all.object_selection, tl!("Sample All Layers"));
     // With a generative server: the detector's object finder under the pointer, a click
@@ -1320,6 +1331,13 @@ fn object_selection_options(app: &mut PhotocraftApp, ui: &mut egui::Ui, server: 
         crate::widgets::vline(ui, 22.0);
         crate::widgets::checkbox(ui, &mut o.object_finder, tl!("Object finder")).on_hover_text(tl!("Show what a click would select while the pointer rests"));
         crate::widgets::checkbox(ui, &mut o.refine_edge, tl!("Refine edge")).on_hover_text(tl!("Soften the detector's hard edge from the pixels (hair, fur)"));
+        // HQ edges: Refine edge through PixelMatte, where the server has it (24 GB+ cards).
+        if served_hq {
+            ui.add_enabled_ui(o.refine_edge, |ui| {
+                crate::widgets::checkbox(ui, &mut o.hq_edges, tl!("HQ edges"))
+                    .on_hover_text(tl!("Refine edge with PixelMatte: cleaner edges against busy backgrounds, about 2 seconds a subject (24 GB graphics cards)"))
+            });
+        }
         // The mask stack of the inpainting workflows: widen, fill holes, soften.
         opt(ui, tl!("Widen"));
         crate::widgets::value_field(ui, &mut o.object_widen, -64.0..=256.0, "px", 56.0)

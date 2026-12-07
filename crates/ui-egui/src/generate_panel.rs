@@ -94,6 +94,9 @@ pub struct GeneratePanel {
     pub height: u32,
     /// Results per run.
     pub count: u8,
+    /// Image mode on a template Steppe serves: 1 (off), 2 or 4, the picture's latent upscaled
+    /// that many times before the decode (`generate.image` `upscale`).
+    pub upscale: u8,
     /// Rewrite the prompt first; None = Preferences › Enhance prompts.
     pub enhance: Option<bool>,
     /// Expand mode: pixels to add on the left, top, right and bottom.
@@ -164,6 +167,7 @@ impl Default for GeneratePanel {
             width: 1024,
             height: 1024,
             count: 1,
+            upscale: 1,
             enhance: None,
             expand: [0, 0, 256, 0],
             grow: 0,
@@ -445,6 +449,17 @@ fn blocked(app: &PhotocraftApp, mode: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether this build offers Steppe's upscale (its CUDA pipelines; the Mac's MLX ones do not).
+pub const OFFERS_UPSCALE: bool = !cfg!(target_os = "macos");
+
+/// Image mode's Steppe factor (2 or 4) when one is chosen and the template takes it.
+pub fn upscale_factor(app: &PhotocraftApp) -> Option<u8> {
+    let p = &app.ui.generate;
+    let f = p.upscale;
+    (OFFERS_UPSCALE && p.mode == "image" && matches!(f, 2 | 4) && photocraft_engine::generate_cmds::takes_latent_upscale(&effective_template(app, "image")))
+        .then_some(f)
+}
+
 /// The command and params a Generate of the current state runs.
 pub fn request(app: &PhotocraftApp) -> Result<(&'static str, Value), String> {
     let p = &app.ui.generate;
@@ -482,6 +497,9 @@ pub fn request(app: &PhotocraftApp) -> Result<(&'static str, Value), String> {
             q["height"] = json!(h);
             q["variations"] = json!(count);
             q["target"] = json!(if p.into == "layer" && app.session.active().is_some() { "layer" } else { "document" });
+            if let Some(f) = upscale_factor(app) {
+                q["upscale"] = json!(f);
+            }
         }
         "fill" => {
             q["variations"] = json!(count);
@@ -851,7 +869,7 @@ pub fn inspect(app: &PhotocraftApp) -> Value {
     json!({
         "mode": p.mode, "into": p.into, "prompt": p.prompt, "negative": p.negative, "references": p.references,
         "template": p.template, "effectiveTemplate": template, "aspect": p.aspect, "size": p.size,
-        "width": p.width, "height": p.height, "imageSize": image_size(app), "count": p.count, "enhance": p.enhance,
+        "width": p.width, "height": p.height, "imageSize": image_size(app), "count": p.count, "upscale": p.upscale, "enhance": p.enhance,
         "expand": p.expand, "grow": p.grow, "denoise": p.denoise, "swap": p.swap, "job": p.job, "compact": p.compact, "eta": estimate(app, mode), "etaLabel": estimate(app, mode).map(eta_label),
         "command": request.as_ref().ok().map(|(c, _)| *c), "params": request.as_ref().ok().map(|(_, q)| q.clone()),
         "blocked": request.err(), "referencesMax": refs_limit(app, mode),
@@ -864,7 +882,7 @@ pub fn inspect(app: &PhotocraftApp) -> Value {
 }
 
 /// `ui.set {generatePanel: {mode, into, prompt, negative, template, aspect, size, width,
-/// height, count, enhance, references, expand, grow, focus, loras, denoise, swap}}`: each field validated before any
+/// height, count, upscale, enhance, references, expand, grow, focus, loras, denoise, swap}}`: each field validated before any
 /// is applied; `focus: true` puts the keyboard in the prompt (then `ui.key` Enter with
 /// `command` generates through the panel).
 pub fn set(app: &mut PhotocraftApp, p: &Value) -> Result<(), String> {
@@ -881,6 +899,7 @@ pub fn set(app: &mut PhotocraftApp, p: &Value) -> Result<(), String> {
         "width",
         "height",
         "count",
+        "upscale",
         "enhance",
         "references",
         "expand",
@@ -937,6 +956,9 @@ pub fn set(app: &mut PhotocraftApp, p: &Value) -> Result<(), String> {
     }
     if let Some(x) = o.get("count") {
         next.count = x.as_u64().filter(|n| (1..=4).contains(n)).ok_or("generatePanel.count must be 1 to 4")? as u8;
+    }
+    if let Some(x) = o.get("upscale") {
+        next.upscale = x.as_u64().filter(|n| [1, 2, 4].contains(n)).ok_or("generatePanel.upscale must be 1, 2 or 4")? as u8;
     }
     if let Some(x) = o.get("grow") {
         let max = u64::from(photocraft_engine::generate_cmds::MAX_GROW);

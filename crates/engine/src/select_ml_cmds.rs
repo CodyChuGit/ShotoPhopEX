@@ -109,6 +109,9 @@ struct Plan {
     bbox: Option<Rect>,
     /// Soften the detector's hard mask with the classical edge refinement.
     refine: bool,
+    /// `edges: "hq"`: the refinement mattes with PixelMatte where the server has it (24 GB+
+    /// cards), ViTMatte otherwise.
+    hq_edges: bool,
     /// Apply a kept probe instead of asking the server (`select.byPoint` with `probe`).
     probe: Option<u64>,
     /// The mask stack after the detector (what the inpainting workflows put between a click
@@ -270,6 +273,11 @@ fn plan(s: &Session, cmd: &str, p: &Value) -> Result<Plan> {
         Some(_) => return Err(bad(cmd, "`sampleAllLayers` must be true or false")),
     };
     let refine = opt_bool(cmd, p, "refine", false)?;
+    let hq_edges = match p.get("edges").and_then(Value::as_str) {
+        None | Some("standard") => false,
+        Some("hq") => true,
+        Some(other) => return Err(bad(cmd, format!("`edges` must be standard or hq (got `{other}`)"))),
+    };
     let probe = match p.get("probe") {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.as_u64().ok_or_else(|| bad(cmd, "`probe` must be a probe id from select.probe"))?),
@@ -287,7 +295,7 @@ fn plan(s: &Session, cmd: &str, p: &Value) -> Result<Plan> {
         Some("part") => true,
         Some(other) => return Err(bad(cmd, format!("`detail` must be whole or part (got `{other}`)"))),
     };
-    Ok(Plan { common, mode, instance, threshold, all_layers, points, negatives, bbox, refine, probe, grow, fill_holes, soften, candidate, part })
+    Ok(Plan { common, mode, instance, threshold, all_layers, points, negatives, bbox, refine, hq_edges, probe, grow, fill_holes, soften, candidate, part })
 }
 
 /// Bounding box of the pixels with coverage ≥ 0.5, in document coordinates, and their count.
@@ -626,7 +634,7 @@ fn run_select(s: &mut Session, cmd: &str, p: &Value, label_prefix: &str) -> Resu
     }
     let pr = prompting(&plan);
     let (backend, server) = generate_cmds::backend_for(s, &pr.template_id)?;
-    let Plan { mode, instance, all_layers, points, bbox, refine, grow, fill_holes, soften, .. } = plan;
+    let Plan { mode, instance, all_layers, points, bbox, refine, hq_edges, grow, fill_holes, soften, .. } = plan;
     let label = if bbox.is_some() {
         "Select by Box".to_string()
     } else if points.is_empty() {
@@ -662,7 +670,7 @@ fn run_select(s: &mut Session, cmd: &str, p: &Value, label_prefix: &str) -> Resu
             let mut mask = pick(&instances, instance, n, &shown)?;
             if refine {
                 ctx.progress(0.97, "Refining edge");
-                mask = matte_or_refine(backend.as_ref(), doc, *active, all_layers, mask, area, ctx)?.0;
+                mask = matte_or_refine(backend.as_ref(), doc, *active, all_layers, mask, hq_edges, ctx)?.0;
             }
             let mask = finish_coverage(mask, area, grow, fill_holes, soften);
             doc.selection = sel::combine(doc.selection.as_ref(), &mask, area, mode);
@@ -1047,7 +1055,7 @@ pub fn specs() -> Vec<CommandSpec> {
             // Not a Photoshop menu item: listed after Photoshop's Select items (menus.rs "extra").
             menu: &["Select"],
             shortcut: None,
-            params: r#"{"prompt":text,"mode":"replace|add|subtract|intersect","threshold":0..1=0.5,"sampleAllLayers":bool=true,"instance":{1..?=all},"refine":bool=false,"grow":-256..256=0,"fillHoles":bool=false,"soften":0..64=0,"template":{id?="sam3.1/segment"},"model":{file?}} → {"selected","count","instances":[{"index","bounds":[x,y,w,h],"pixels"}],"ms"} (prompt: a short phrase such as "the dog", "red car" or "eye:2", comma-separated terms allowed; instance picks one of the found instances, default all; refine softens the detector's hard edge with the classical refinement; grow widens the mask by that many pixels (negative shrinks it), fillHoles fills the gaps it encloses, soften feathers its edge by that radius, in that order after refine; a background job; needs the native worker with the SAM 3.1 checkpoint, see Preferences › AI Integrations)"#,
+            params: r#"{"prompt":text,"mode":"replace|add|subtract|intersect","threshold":0..1=0.5,"sampleAllLayers":bool=true,"instance":{1..?=all},"refine":bool=false,"edges":"standard|hq"=standard,"grow":-256..256=0,"fillHoles":bool=false,"soften":0..64=0,"template":{id?="sam3.1/segment"},"model":{file?}} → {"selected","count","instances":[{"index","bounds":[x,y,w,h],"pixels"}],"ms"} (prompt: a short phrase such as "the dog", "red car" or "eye:2", comma-separated terms allowed; instance picks one of the found instances, default all; refine softens the detector's hard edge (ViTMatte when served, else the classical refinement); edges hq mattes that edge with PixelMatte where the server has it (24 GB+ cards), ViTMatte otherwise; grow widens the mask by that many pixels (negative shrinks it), fillHoles fills the gaps it encloses, soften feathers its edge by that radius, in that order after refine; a background job; needs the native worker with the SAM 3.1 checkpoint, see Preferences › AI Integrations)"#,
             enabled,
             run: run_by_text,
             journal: true,
@@ -1057,7 +1065,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Select by Point",
             menu: &[],
             shortcut: None,
-            params: r#"{"x":int?,"y":int?,"points":[[x,y]]?,"negativePoints":[[x,y]]?,"box":[x,y,w,h]?,"mode":"replace|add|subtract|intersect","threshold":0..1=0.5,"sampleAllLayers":bool=true,"refine":bool=false,"grow":-256..256=0,"fillHoles":bool=false,"soften":0..64=0,"candidate":{0..2?},"detail":"whole|part"=whole,"probe":{u64?},"template":{id?="sam3.1/segment-point", "sam3.1/segment-box" with a box},"model":{file?}} → {"selected","count","instances":[{"index","bounds":[x,y,w,h],"pixels"}],"ms","probe"?} (the object under the point(s) (x/y or points, up to 64), kept clear of negativePoints and searched for inside box, through SAM 3.1's prompts; candidate = a single click's other meanings: SAM's three answers to one point, 0 the best (the default), then the other two largest first (the whole person, the shirt, the pocket), the Object Selection tool's Next Match; detail part = a single click selects a part of what is under it (SAM's three answers asked, the middle-sized kept: the shirt rather than the whole person or a pocket), the Object Selection tool's Parts option; probe = apply a mask select.probe kept for this document instead of asking the server (stale or unknown probes are ignored and the server asked); refine softens the hard edge; grow widens the mask by that many pixels (negative shrinks it), fillHoles fills the gaps it encloses, soften feathers its edge, in that order; a background job; needs the native worker with the SAM 3.1 checkpoint)"#,
+            params: r#"{"x":int?,"y":int?,"points":[[x,y]]?,"negativePoints":[[x,y]]?,"box":[x,y,w,h]?,"mode":"replace|add|subtract|intersect","threshold":0..1=0.5,"sampleAllLayers":bool=true,"refine":bool=false,"edges":"standard|hq"=standard,"grow":-256..256=0,"fillHoles":bool=false,"soften":0..64=0,"candidate":{0..2?},"detail":"whole|part"=whole,"probe":{u64?},"template":{id?="sam3.1/segment-point", "sam3.1/segment-box" with a box},"model":{file?}} → {"selected","count","instances":[{"index","bounds":[x,y,w,h],"pixels"}],"ms","probe"?} (the object under the point(s) (x/y or points, up to 64), kept clear of negativePoints and searched for inside box, through SAM 3.1's prompts; candidate = a single click's other meanings: SAM's three answers to one point, 0 the best (the default), then the other two largest first (the whole person, the shirt, the pocket), the Object Selection tool's Next Match; detail part = a single click selects a part of what is under it (SAM's three answers asked, the middle-sized kept: the shirt rather than the whole person or a pocket), the Object Selection tool's Parts option; probe = apply a mask select.probe kept for this document instead of asking the server (stale or unknown probes are ignored and the server asked); refine softens the hard edge; edges hq mattes it with PixelMatte where served; grow widens the mask by that many pixels (negative shrinks it), fillHoles fills the gaps it encloses, soften feathers its edge, in that order; a background job; needs the native worker with the SAM 3.1 checkpoint)"#,
             enabled,
             run: run_by_point,
             journal: true,
@@ -1077,7 +1085,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Select Subject (ML)",
             menu: &[],
             shortcut: None,
-            params: r#"{"what":"subject|person|face|hair|sky|animal|vehicle|text","mode":"replace|add|subtract|intersect","threshold":0..1=0.5,"sampleAllLayers":bool=true,"instance":{1..?=all},"refine":bool=false,"grow":-256..256=0,"fillHoles":bool=false,"soften":0..64=0} → {"selected","count","instances","ms"} (Select by Text with a fixed phrase, the same grow / fillHoles / soften mask stack; the classical select.subject stays available without a server)"#,
+            params: r#"{"what":"subject|person|face|hair|sky|animal|vehicle|text","mode":"replace|add|subtract|intersect","threshold":0..1=0.5,"sampleAllLayers":bool=true,"instance":{1..?=all},"refine":bool=false,"edges":"standard|hq"=standard,"grow":-256..256=0,"fillHoles":bool=false,"soften":0..64=0} → {"selected","count","instances","ms"} (Select by Text with a fixed phrase, the same grow / fillHoles / soften mask stack; the classical select.subject stays available without a server)"#,
             enabled,
             run: run_subject,
             journal: true,
@@ -1091,22 +1099,35 @@ mod tests;
 
 /// ViTMatte's template (native only).
 pub(crate) const VITMATTE_TEMPLATE: &str = "vitmatte/refine";
+/// PixelMatte's template (native only, CUDA cards of 24 GB and more): the "HQ edges" matte.
+pub(crate) const PIXELMATTE_TEMPLATE: &str = "pixelmatte/refine";
 
 /// The subjects' alphas from ViTMatte, or `None` when the server lacks it. Each subject is
 /// cropped with a margin and sent with a trimap made from its detector mask: solid a little
 /// inside the edge, unknown in a band around it reaching out to where stray hair goes (a
 /// fraction of the subject's size), background beyond. Another subject's body stays out of it.
 /// With `only`, that one subject alone is matted (the others keep their masks as alpha, and
-/// still keep its band off their bodies): a sweep mattes each subject at its turn.
+/// still keep its band off their bodies): a sweep mattes each subject at its turn. With `hq`,
+/// PixelMatte mattes where the server has it ([`PIXELMATTE_TEMPLATE`]), ViTMatte when it is
+/// not served or fails (running out of card memory, say).
 pub(crate) fn vitmatte_alphas(
     backend: &dyn photocraft_genai::GenerativeBackend,
     picture: &[u8],
     area: Rect,
     instances: &[Instance],
     only: Option<usize>,
+    hq: bool,
     ctx: &JobCtx,
 ) -> Result<Option<Vec<Vec<f32>>>> {
-    if instances.is_empty() || generate_cmds::resolve_auto(backend, &[VITMATTE_TEMPLATE], "") != VITMATTE_TEMPLATE {
+    let served = |t: &str| generate_cmds::resolve_auto(backend, &[t], "") == t;
+    let mut templates: Vec<(&str, u64)> = Vec::new();
+    if hq && served(PIXELMATTE_TEMPLATE) {
+        templates.push((PIXELMATTE_TEMPLATE, MAX_PIXELMATTE_PIXELS));
+    }
+    if served(VITMATTE_TEMPLATE) {
+        templates.push((VITMATTE_TEMPLATE, MAX_VITMATTE_PIXELS));
+    }
+    if instances.is_empty() || templates.is_empty() {
         return Ok(None);
     }
     let (w, h) = (area.width() as usize, area.height() as usize);
@@ -1147,54 +1168,42 @@ pub(crate) fn vitmatte_alphas(
                 }
             })
             .collect();
-        // At most MAX_VITMATTE_PIXELS go to the model (its global attention grows with the
-        // square of the tokens); the alpha comes back up to the crop.
-        let (rw, rh) = fit_pixels(cw as u32, ch as u32, MAX_VITMATTE_PIXELS);
-        let image = Rgba8::new(cw as u32, ch as u32, px).map_err(gen_err)?;
-        let tri = Gray8::new(cw as u32, ch as u32, trimap.clone()).map_err(gen_err)?;
-        let (image, tri) = if (rw, rh) == (cw as u32, ch as u32) {
-            (image, tri)
-        } else {
-            let t = resize_gray8(&tri, rw, rh)?;
-            let t = Gray8::new(
-                rw,
-                rh,
-                t.data
-                    .iter()
-                    .map(|v| {
-                        if *v < 64 {
-                            0
-                        } else if *v > 192 {
-                            255
-                        } else {
-                            128
-                        }
-                    })
-                    .collect(),
-            )
-            .map_err(gen_err)?;
-            (resize_rgba8(&image, rw, rh)?, t)
-        };
-        let req = Request {
-            template: VITMATTE_TEMPLATE.to_string(),
-            prompt: String::new(),
-            negative: String::new(),
-            seed: 0,
-            steps: 1,
-            guidance: 0.0,
-            image: Some(image),
-            mask: Some(tri),
-            models: Vec::new(),
-            size: None,
-            params: BTreeMap::new(),
-            references: Vec::new(),
-        };
+        // At most a template's pixel budget goes to the model (ViTMatte's global attention
+        // grows with the square of the tokens; PixelMatte's refiner runs at the size it is
+        // given); the alpha comes back up to the crop.
         let n = instances.len() as f32;
-        let resp = match backend.run(&req, &JobProgress::span(ctx, 0.05 + 0.25 * i as f32 / n, 0.05 + 0.25 * (i + 1) as f32 / n)) {
-            Ok(r) => r,
-            Err(_) if !ctx.cancelled() => return Ok(None),
-            Err(e) => return Err(gen_err(e)),
-        };
+        let progress = JobProgress::span(ctx, 0.05 + 0.25 * i as f32 / n, 0.05 + 0.25 * (i + 1) as f32 / n);
+        let mut resp = None;
+        for (template, cap) in &templates {
+            let (rw, rh) = fit_pixels(cw as u32, ch as u32, *cap);
+            let image = Rgba8::new(cw as u32, ch as u32, px.clone()).map_err(gen_err)?;
+            let tri = Gray8::new(cw as u32, ch as u32, trimap.clone()).map_err(gen_err)?;
+            let (image, tri) =
+                if (rw, rh) == (cw as u32, ch as u32) { (image, tri) } else { (resize_rgba8(&image, rw, rh)?, snap_trimap(resize_gray8(&tri, rw, rh)?)?) };
+            let req = Request {
+                template: (*template).to_string(),
+                prompt: String::new(),
+                negative: String::new(),
+                seed: 0,
+                steps: 1,
+                guidance: 0.0,
+                image: Some(image),
+                mask: Some(tri),
+                models: Vec::new(),
+                size: None,
+                params: BTreeMap::new(),
+                references: Vec::new(),
+            };
+            match backend.run(&req, &progress) {
+                Ok(r) => {
+                    resp = Some(r);
+                    break;
+                }
+                Err(e) if ctx.cancelled() => return Err(gen_err(e)),
+                Err(_) => continue,
+            }
+        }
+        let Some(resp) = resp else { return Ok(None) };
         let Some(out) = resp.images.into_iter().next() else { return Ok(None) };
         let plane = Gray8::new(out.width, out.height, out.data.as_chunks::<4>().0.iter().map(|p| p[3]).collect()).map_err(gen_err)?;
         let plane = gray8_at(plane, cw as u32, ch as u32)?;
@@ -1224,6 +1233,31 @@ const BAND_IN: f32 = 0.015;
 const MIN_BAND_IN: f32 = 4.0;
 /// The most pixels one ViTMatte request carries (about 1536 × 1536).
 const MAX_VITMATTE_PIXELS: u64 = 1536 * 1536;
+/// The most pixels one PixelMatte request carries (2048 × 2048): its network runs with the
+/// short side at 1024 whatever it is sent, its refiner at the size sent.
+const MAX_PIXELMATTE_PIXELS: u64 = 2048 * 2048;
+
+/// A resized trimap back on its three values (the resize blends the band's edges).
+fn snap_trimap(t: Gray8) -> Result<Gray8> {
+    let (w, h) = (t.width, t.height);
+    Gray8::new(
+        w,
+        h,
+        t.data
+            .into_iter()
+            .map(|v| {
+                if v < 64 {
+                    0
+                } else if v > 192 {
+                    255
+                } else {
+                    128
+                }
+            })
+            .collect(),
+    )
+    .map_err(gen_err)
+}
 
 /// The picture a selection reads, canvas-sized RGBA8: the active layer's pixels, or the
 /// composite with `all_layers` (or when the active layer has none).
@@ -1243,22 +1277,24 @@ pub(crate) fn picture_rgba(doc: &Document, active: Option<LayerId>, all_layers: 
 /// A detector mask's soft edge: ViTMatte's when the server has it (hair strand by strand),
 /// else the classical edge refinement ([`refine_coverage`]). Specks the matting left away
 /// from the mask are cleared ([`despeckle_alpha`]); every part of the mask itself stays, so a
-/// small second subject the detector found is never lost.
+/// small second subject the detector found is never lost. `cov` is canvas-sized; with `hq`
+/// the edge is PixelMatte's where served ([`vitmatte_alphas`]).
 pub(crate) fn matte_or_refine(
     backend: &dyn photocraft_genai::GenerativeBackend,
     doc: &Document,
     active: Option<LayerId>,
     all_layers: bool,
     cov: Vec<f32>,
-    area: Rect,
+    hq: bool,
     ctx: &JobCtx,
 ) -> Result<(Vec<f32>, bool)> {
+    let area = doc.bounds();
     let (bounds, n) = coverage_bounds(&cov, area);
     if n > 0 {
         let picture = picture_rgba(doc, active, all_layers);
         let keep: Vec<bool> = cov.iter().map(|c| *c >= 0.5).collect();
         let one = [(cov, bounds, n)];
-        let (mut alpha, matted) = match vitmatte_alphas(backend, &picture, area, &one, None, ctx)? {
+        let (mut alpha, matted) = match vitmatte_alphas(backend, &picture, area, &one, None, hq, ctx)? {
             Some(mut a) => (a.swap_remove(0), true),
             None => {
                 let [(cov, _, _)] = one;

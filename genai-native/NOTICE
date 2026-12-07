@@ -26,6 +26,17 @@ Ported or vendored code keeps its origin here (file, upstream repository, commit
     are in runtime/THIRD_PARTY.txt and THIRD_PARTY_NOTICES.txt.
   - candle (Hugging Face), MIT OR Apache-2.0, the tensor spine.
   - The ConvRot W8A8 scheme follows pytorch/ao's group-wise Regular Hadamard rotation.
+  - crates/qir/src/steppe.rs: a port of the Steppe latent upscaler network and sampler from
+    TensorForger/ComfyUI-Steppe at commit 4139a16, MIT License (Copyright (c) 2026 TensorForger).
+    The Steppe weights are the user's own download and are never shipped.
+  - crates/qir/src/alpha_anything.rs: a port of AlphaAnything's alpha decoder
+    (BlockTriangularAlphaDecoder) and its RGBA decode from WLuLi/AlphaAnything at commit 259aa57,
+    Apache License 2.0. The adapter bundle (LoRA and alpha decoder weights) is the user's own
+    download and is never shipped.
+  - crates/qir/src/pixelmatte.rs: a port of PixelMatte's PRX matting transformer, High-Pass
+    Refiner and inference pipeline from White-YC/pixelmatte at commit c36d2dc, Apache License
+    2.0 (its PRX transformer follows diffusers' PRXTransformer2DModel, Apache-2.0). The PRX-7B
+    checkpoint is the user's own download and is never shipped.
 
 - The model code (Qwen-Image-2.1, Krea 2, MOSS, the Wan 2.1 VAE, SAM 3.1, ViTMatte) is described
   in its source comments as reimplementations of each published architecture, written against the

@@ -42,6 +42,8 @@ pub(super) struct ImagePlan {
     pub(super) schedule: Option<&'static str>,
     /// Krea 2 Turbo's second pass at a larger size (`params.refine`), `None` for none.
     pub(super) refine: Option<Value>,
+    /// Steppe's 2× or 4× of the finished latent (`params.latent_upscale`), `None` for none.
+    pub(super) upscale: Option<Value>,
     /// The native engine's sampler (`params.sampler`), `None` for Euler.
     pub(super) sampler: Option<&'static str>,
     pub(super) name: String,
@@ -276,6 +278,10 @@ pub(super) fn plan_image(s: &Session, p: &Value) -> Result<ImagePlan> {
     // scaled to the canvas as any result of another size is.
     let (width, height) = image_quality_size(&template.meta.id, quality(s), side(IMAGE, p, "width", dw)?, side(IMAGE, p, "height", dh)?);
     let refine = image_refine(p, &template.meta.id, width, height)?;
+    let upscale = image_upscale(p, &template.meta.id)?;
+    if upscale.is_some() && refine.is_some() {
+        return Err(bad(IMAGE, "`upscale` and `refine` are two ways to a larger picture; ask for one"));
+    }
     let name = name.unwrap_or_else(|| format!("Generated: {}", short(&prompt)));
     // A transparent result: the template says how its model is asked for one (Qwen-Image-2.1
     // decodes RGBA); the layer keeps the alpha the PNG comes back with.
@@ -317,6 +323,7 @@ pub(super) fn plan_image(s: &Session, p: &Value) -> Result<ImagePlan> {
         guidance,
         schedule,
         refine,
+        upscale,
         sampler,
         name,
         models,
@@ -326,6 +333,40 @@ pub(super) fn plan_image(s: &Session, p: &Value) -> Result<ImagePlan> {
         variations,
         refs,
     })
+}
+
+/// The templates whose pictures Steppe upscales in latent space (Krea 2's Wan 2.1 latents, MOSS's
+/// and Klein's FLUX.2 latents; Qwen-Image-2.1 has a VAE of its own).
+pub const LATENT_UPSCALE_TEMPLATES: [&str; 5] = ["krea2-turbo/image", "moss-image/image", "moss-image/image-base", "moss-image/turbo", "flux3-klein/image"];
+
+/// Whether `generate.image` takes `upscale` with `template`.
+pub fn takes_latent_upscale(template: &str) -> bool {
+    LATENT_UPSCALE_TEMPLATES.contains(&template)
+}
+
+/// `upscale: 1|2|4` (and `upscaleSharpness: 0..1`) on `generate.image`: the picture made at the
+/// asked size, then Steppe's 2× (4× = twice) of its latent before the decode, as
+/// `params.latent_upscale` for the native engine. 1 or absent = none.
+pub(super) fn image_upscale(p: &Value, template: &str) -> Result<Option<Value>> {
+    let factor = match p.get("upscale") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(v) => v.as_u64().filter(|f| [1, 2, 4].contains(f)).ok_or_else(|| bad(IMAGE, "`upscale` must be 1, 2 or 4"))?,
+    };
+    if factor == 1 {
+        return Ok(None);
+    }
+    if !takes_latent_upscale(template) {
+        return Err(bad(IMAGE, format!("`upscale` is for {} (not `{template}`)", LATENT_UPSCALE_TEMPLATES.join(", "))));
+    }
+    let mut v = serde_json::json!({"factor": factor});
+    match p.get("upscaleSharpness") {
+        None | Some(Value::Null) => {}
+        Some(x) => {
+            let h = x.as_f64().filter(|h| (0.0..=1.0).contains(h)).ok_or_else(|| bad(IMAGE, "`upscaleSharpness` must be 0..1"))?;
+            v["sharpness"] = serde_json::json!(h);
+        }
+    }
+    Ok(Some(v))
 }
 
 /// The longest side a Krea 2 refine pass redraws at.
@@ -435,6 +476,7 @@ pub(super) fn run_image(s: &mut Session, p: &Value) -> Result<Value> {
         guidance,
         schedule,
         refine,
+        upscale,
         sampler,
         name,
         models,
@@ -454,6 +496,9 @@ pub(super) fn run_image(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if let Some(refine) = refine {
         params.insert("refine".to_string(), refine);
+    }
+    if let Some(upscale) = upscale {
+        params.insert("latent_upscale".to_string(), upscale);
     }
     if let Some(sampler) = sampler {
         params.insert("sampler".to_string(), Value::String(sampler.to_string()));

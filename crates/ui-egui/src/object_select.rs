@@ -433,9 +433,28 @@ fn classical_finish(app: &mut PhotocraftApp, start: [f64; 2], end: [f64; 2], mod
     crate::retouch_ui::report_smart_result(app, r, tl!("Object Selection found nothing there — try a tighter rectangle"));
 }
 
-/// The options bar's mask stack (Widen, Fill Holes, Soften) on a detector query: only what is
-/// set goes along, so a plain click sends what it always did.
+/// HQ edges' template: Refine edge's matte from PixelMatte (the native worker serves it on CUDA
+/// cards of 24 GB and more that have its weights).
+pub const HQ_EDGES_TEMPLATE: &str = "pixelmatte/refine";
+
+/// Whether the server serves HQ edges, as the last probe of its templates said (unknown counts
+/// as no: the option stays hidden until the server has answered).
+pub fn hq_edges_served(app: &PhotocraftApp) -> bool {
+    app.ui.generate.catalog.iter().any(|m| m.id == HQ_EDGES_TEMPLATE && m.installed == Some(true))
+}
+
+/// Whether a detector query's Refine edge mattes with PixelMatte: HQ edges chosen and served.
+pub fn hq_edges(app: &PhotocraftApp) -> bool {
+    let o = &app.ui.tool_options;
+    o.refine_edge && o.hq_edges && hq_edges_served(app)
+}
+
+/// The options bar's mask stack (Widen, Fill Holes, Soften) on a detector query, and HQ edges:
+/// only what is set goes along, so a plain click sends what it always did.
 pub fn mask_stack(app: &PhotocraftApp, q: &mut Value) {
+    if hq_edges(app) {
+        q["edges"] = json!("hq");
+    }
     let o = &app.ui.tool_options;
     if o.object_widen != 0.0 {
         q["grow"] = json!(o.object_widen);

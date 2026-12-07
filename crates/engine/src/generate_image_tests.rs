@@ -323,6 +323,34 @@ fn image_refine_sends_the_larger_size() {
     assert!(r.is_err());
 }
 
+/// `upscale: 2|4` asks the native engine for Steppe's latent upscale on the templates whose
+/// latents it knows; the request keeps the asked size; 1 is none; refine beside it is refused.
+#[test]
+fn image_upscale_asks_for_steppe() {
+    let fake = FakeNative::start().unwrap();
+    let mut s = session(&fake.url);
+    let ask = |t: &str, extra: Value| {
+        let mut q = json!({"prompt": "x", "template": t, "target": "document", "width": 1024, "height": 768});
+        for (k, v) in extra.as_object().unwrap() {
+            q[k] = v.clone();
+        }
+        q
+    };
+    s.execute(IMAGE, ask("krea2-turbo/image", json!({"upscale": 4, "upscaleSharpness": 0.6}))).unwrap();
+    let req = fake.state().runs.last().unwrap().request.clone();
+    assert_eq!(req["params"]["latent_upscale"], json!({"factor": 4, "sharpness": 0.6}), "{req}");
+    assert_eq!((req["width"].as_u64(), req["height"].as_u64()), (Some(1024), Some(768)), "the model renders the asked size");
+    s.execute(IMAGE, ask("moss-image/turbo", json!({"upscale": 2}))).unwrap();
+    assert_eq!(fake.state().runs.last().unwrap().request["params"]["latent_upscale"], json!({"factor": 2}));
+    s.execute(IMAGE, ask("krea2-turbo/image", json!({"upscale": 1}))).unwrap();
+    assert!(fake.state().runs.last().unwrap().request["params"].get("latent_upscale").is_none());
+    assert!(s.execute(IMAGE, ask("qwen-2.1/image", json!({"upscale": 2}))).is_err(), "Qwen-Image-2.1 has its own VAE");
+    assert!(s.execute(IMAGE, ask("krea2-turbo/image", json!({"upscale": 3}))).is_err());
+    assert!(s.execute(IMAGE, ask("krea2-turbo/image", json!({"upscale": 2, "upscaleSharpness": 2.0}))).is_err());
+    assert!(s.execute(IMAGE, ask("krea2-turbo/image", json!({"upscale": 2, "refine": {"scale": 1.5, "denoise": 0.3, "steps": 4}}))).is_err());
+    assert!(takes_latent_upscale("flux3-klein/image") && !takes_latent_upscale("krea2-turbo/edit"));
+}
+
 /// `sampler: "er_sde"` and `schedule: "beta"` reach the native engine on Krea 2 Turbo only.
 #[test]
 fn image_sampler_and_beta_schedule_pass_through() {

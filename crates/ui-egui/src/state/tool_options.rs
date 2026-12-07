@@ -111,6 +111,12 @@ pub struct ToolOptions {
     /// Object Selection (SAM 3.1): soften the detector's hard edge with the classical
     /// refinement (`object_finder` below tints the object under the resting pointer).
     pub refine_edge: bool,
+    /// Object Selection and Select Subject: HQ edges, Refine edge's matte from PixelMatte
+    /// (`edges: "hq"`, CUDA cards of 24 GB and more with its weights; about 2.4 s a subject
+    /// against ViTMatte's 0.1 s, cleaner against busy backgrounds). Shown only where the server
+    /// serves `pixelmatte/refine`.
+    #[serde(default)]
+    pub hq_edges: bool,
     /// Object Selection's Refine mode: clicks add spots to the last object (⌥ excludes one).
     pub object_refine: bool,
     /// Object Selection (SAM 3.1): the mask stack after the detector (`select.byPoint`'s
@@ -551,6 +557,7 @@ impl Default for ToolOptions {
             enhance_edge: false,
             select_text: String::new(),
             refine_edge: true,
+            hq_edges: false,
             object_refine: false,
             object_widen: 0.0,
             object_fill_holes: false,

@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "id": "pixelmatte/refine",
+    "name": "Refine Edge HQ (PixelMatte)",
+    "family": "pixelmatte",
+    "task": "matte",
+    "license": "permissive",
+    "licenseNote": "PixelMatte (White-YC, 2026) ships its code and weights under the Apache License 2.0; the app ships no weights.",
+    "needsImage": true,
+    "needsMask": true,
+    "defaults": {
+      "steps": 1,
+      "guidance": 0.0
+    },
+    "models": [
+      {
+        "placeholder": "model",
+        "folder": "pixelmatte/PRX-7B",
+        "default": "model.safetensors"
+      }
+    ],
+    "notes": "Native only (genai-native's diffusion engine, CUDA cards of 24 GB and more): the picture and a trimap (0 background, 128 unknown, 255 foreground) give an RGBA image whose alpha is the matte, as vitmatte/refine does, with cleaner edges against busy backgrounds; about 2.4 s a subject on an RTX 5090 against ViTMatte's 0.1 s, 16-19 GB of card memory. The app's Select Subject and Object Selection use it for Refine edge with HQ edges on. Weights: Hugging Face WhiteYC/PixelMatte, the PRX-7B folder (config.json + model.safetensors) in models/pixelmatte/PRX-7B/.",
+    "creator": "White-YC",
+    "description": "Mattes hair and soft edges inside a band around a mask, cleaner on busy backgrounds",
+    "badges": [],
+    "counts": {
+      "max": 1,
+      "default": 1
+    },
+    "estimatedSeconds": {
+      "base": 3,
+      "perMegapixel": 1
+    },
+    "pages": [],
+    "parameters": []
+  }
+}
