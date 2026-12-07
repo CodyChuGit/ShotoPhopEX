@@ -271,7 +271,9 @@ pub(super) fn run_remove_bg(s: &mut Session, p: &Value) -> Result<Value> {
                 let (bounds, found) = crate::select_ml_cmds::coverage_bounds(&cov, area);
                 if found > 0 {
                     let picture = crate::select_ml_cmds::picture_rgba(doc, Some(id), all_layers);
-                    if let Some(mut a) = crate::select_ml_cmds::vitmatte_alphas(backend.as_ref(), &picture, area, &[(cov.clone(), bounds, found)], None, ctx)? {
+                    if let Some(mut a) =
+                        crate::select_ml_cmds::vitmatte_alphas(backend.as_ref(), &picture, area, &[(cov.clone(), bounds, found)], None, false, ctx)?
+                    {
                         cov = a.swap_remove(0);
                         matted = true;
                     }

@@ -236,7 +236,7 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
                 let t = &things[i];
                 let cov = t.coverage(frame);
                 let vit = match matte.as_ref() {
-                    Some(b) => vitmatte_alphas(b.as_ref(), &picture, frame, &[(cov.clone(), t.bounds, t.pixels)], None, ctx)?.and_then(|mut a| a.pop()),
+                    Some(b) => vitmatte_alphas(b.as_ref(), &picture, frame, &[(cov.clone(), t.bounds, t.pixels)], None, false, ctx)?.and_then(|mut a| a.pop()),
                     None => None,
                 };
                 matted += usize::from(vit.is_some());

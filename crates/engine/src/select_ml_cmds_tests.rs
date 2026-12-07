@@ -374,3 +374,33 @@ fn select_subject_takes_its_edge_from_vitmatte_when_served() {
     assert!(m.read_region(Rect::new(0, 0, 1, 1))[0] < 0.01);
     assert!(fake.state().runs.iter().any(|r| r.request["model"] == "vitmatte/refine"), "ViTMatte asked");
 }
+
+#[test]
+fn hq_edges_matte_with_pixelmatte_and_fall_back_to_vitmatte() {
+    let models = |fake: &FakeNative| fake.state().runs.iter().filter_map(|r| r.request["model"].as_str().map(str::to_string)).collect::<Vec<_>>();
+    // HQ edges: PixelMatte, and ViTMatte is not asked.
+    let fake = FakeNative::start().unwrap();
+    let mut s = session(&fake.url);
+    s.execute(SUBJECT_ML, json!({"refine": true, "edges": "hq"})).unwrap();
+    let asked = models(&fake);
+    assert!(asked.iter().any(|m| m == PIXELMATTE_TEMPLATE), "{asked:?}");
+    assert!(!asked.iter().any(|m| m == VITMATTE_TEMPLATE), "{asked:?}");
+    let m = s.active().unwrap().doc.selection.clone().unwrap();
+    assert!(m.read_region(Rect::new(32, 24, 33, 25))[0] > 0.99);
+    // Standard edges never ask PixelMatte.
+    let fake = FakeNative::start().unwrap();
+    let mut s = session(&fake.url);
+    s.execute(BY_POINT, json!({"x": 32, "y": 24, "refine": true, "edges": "standard"})).unwrap();
+    assert!(!models(&fake).iter().any(|m| m == PIXELMATTE_TEMPLATE));
+    // PixelMatte failing (out of card memory): ViTMatte mattes the edge instead.
+    let fake = FakeNative::start_with(Options { fail_models: vec![PIXELMATTE_TEMPLATE.into()], ..Options::default() }).unwrap();
+    let mut s = session(&fake.url);
+    s.execute(SUBJECT_ML, json!({"refine": true, "edges": "hq"})).unwrap();
+    assert!(models(&fake).iter().any(|m| m == VITMATTE_TEMPLATE), "ViTMatte took over");
+    assert!(s.active().unwrap().doc.selection.is_some());
+    // An unknown edges value is refused before anything is sent.
+    let fake = FakeNative::start().unwrap();
+    let mut s = session(&fake.url);
+    assert!(matches!(s.execute(SUBJECT_ML, json!({"refine": true, "edges": "best"})), Err(EngineError::BadParams { .. })));
+    assert!(fake.state().runs.is_empty());
+}

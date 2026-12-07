@@ -89,6 +89,13 @@ pub const TEMPLATE_MATTE: &str = "qwen-2.1/matte";
 /// (the user's bundle under `loras/` or `alpha_anything/`); the answer is the picture's subject
 /// as straight RGBA at the picture's size.
 pub const TEMPLATE_EXTRACT_ALPHA: &str = "qwen-edit-2511/extract-alpha";
+/// PixelMatte (PRX-7B): a picture and a trimap to an RGBA image whose alpha is the matte, as
+/// ViTMatte's `vitmatte/refine` (the perception engine's) does; the app's "HQ edges". A 7B
+/// transformer in bf16 (13.4 GB of weights, 16–19 GB at work), so it is listed on CUDA cards of
+/// [`PIXELMATTE_MIN_VRAM`] and more only.
+pub const TEMPLATE_PIXELMATTE: &str = "pixelmatte/refine";
+/// The least card memory PixelMatte is offered on (a 24 GB card reports 24 GiB less a little).
+pub const PIXELMATTE_MIN_VRAM: usize = 23 << 30;
 /// A new picture at the asked size from one to nine reference pictures (2.1's text to image
 /// with the references in its encoder's view): PhotoshopEX's Generate Image with references.
 pub const TEMPLATE_IMAGE_REF: &str = "qwen-2.1/image-ref";
@@ -204,10 +211,12 @@ pub enum Family {
     H3,
     /// MiniMax-H3-Image.
     MiniMaxH3,
+    /// PixelMatte (PRX-7B), a matting transformer: one evaluation, no sampling.
+    PixelMatte,
 }
 
 /// Every template served, with the task each one answers and the family that serves it.
-pub const TEMPLATES: [(&str, &str, Family); 43] = [
+pub const TEMPLATES: [(&str, &str, Family); 44] = [
     (TEMPLATE_MINIMAX_H3_IMAGE, "image", Family::MiniMaxH3),
     (TEMPLATE_MINIMAX_H3_EDIT, "edit", Family::MiniMaxH3),
     (TEMPLATE_H3_IMAGE, "image", Family::H3),
@@ -251,6 +260,7 @@ pub const TEMPLATES: [(&str, &str, Family); 43] = [
     ("qwen-edit-2511/remove-lightning-8", "fill", Family::Edit2511),
     ("qwen-edit-2511/angles", "edit", Family::Edit2511),
     (TEMPLATE_EXTRACT_ALPHA, "matte", Family::Edit2511),
+    (TEMPLATE_PIXELMATTE, "matte", Family::PixelMatte),
 ];
 /// The model root's subdirectory for the Qwen-Image-2.1 snapshot.
 pub const MODEL_DIR: &str = "qwen-image-2.1";
@@ -309,6 +319,9 @@ enum Resident {
     /// FLUX 3 Image Klein on CUDA (ComfyUI's files).
     #[cfg_attr(feature = "mlx", allow(dead_code))]
     KleinCuda(KleinPipeline),
+    /// PixelMatte on CUDA.
+    #[cfg_attr(feature = "mlx", allow(dead_code))]
+    PixelMatte(qwen_image_rs::pixelmatte::PixelMatte),
     /// MOSS-Image on MLX (macOS): every variant through one pipeline, its DiT swapped per
     /// request.
     #[cfg(feature = "mlx")]
@@ -361,8 +374,8 @@ fn latent_space(f: Family) -> LatentSpace {
         Family::QwenImage21 => LatentSpace::QwenImage21,
         Family::Krea2 | Family::Edit2511 => LatentSpace::Wan21,
         Family::Layered => LatentSpace::Layered,
-        // H3 has no preview (its runs show none); the arm only completes the match.
-        Family::Moss(_) | Family::Klein | Family::H3 | Family::MiniMaxH3 => LatentSpace::Flux2,
+        // H3 and PixelMatte have no preview (their runs show none); the arm only completes the match.
+        Family::Moss(_) | Family::Klein | Family::H3 | Family::MiniMaxH3 | Family::PixelMatte => LatentSpace::Flux2,
     }
 }
 
@@ -725,6 +738,7 @@ impl DiffusionEngine {
             Resident::Moss(p, _) => p.device(),
             Resident::H3(p) => p.device(),
             Resident::KleinCuda(p) => p.device(),
+            Resident::PixelMatte(p) => p.device(),
             #[cfg(feature = "mlx")]
             Resident::Mlx(_) | Resident::Klein(_) => return,
             Resident::None => return,
@@ -884,6 +898,7 @@ impl DiffusionEngine {
             Resident::Moss(p, _) => qwen_image_rs::device::trim_pool(p.device()),
             Resident::H3(p) => qwen_image_rs::device::trim_pool(p.device()),
             Resident::KleinCuda(p) => qwen_image_rs::device::trim_pool(p.device()),
+            Resident::PixelMatte(p) => qwen_image_rs::device::trim_pool(p.device()),
             #[cfg(feature = "mlx")]
             Resident::Mlx(_) | Resident::Klein(_) => {}
             Resident::None => {}
@@ -900,6 +915,7 @@ impl DiffusionEngine {
             Resident::Moss(p, _) => p.device(),
             Resident::H3(p) => p.device(),
             Resident::KleinCuda(p) => p.device(),
+            Resident::PixelMatte(p) => p.device(),
             #[cfg(feature = "mlx")]
             Resident::Mlx(_) | Resident::Klein(_) => return None,
             Resident::None => return None,
@@ -919,6 +935,7 @@ impl DiffusionEngine {
             Resident::Moss(p, _) => Some(p.device().clone()),
             Resident::H3(p) => Some(p.device().clone()),
             Resident::KleinCuda(p) => Some(p.device().clone()),
+            Resident::PixelMatte(p) => Some(p.device().clone()),
             #[cfg(feature = "mlx")]
             Resident::Mlx(_) | Resident::Klein(_) => None,
             Resident::None => None,
@@ -963,6 +980,7 @@ impl DiffusionEngine {
             Resident::Moss(p, _) => qwen_image_rs::device::bind_thread(p.device()),
             Resident::H3(p) => qwen_image_rs::device::bind_thread(p.device()),
             Resident::KleinCuda(p) => qwen_image_rs::device::bind_thread(p.device()),
+            Resident::PixelMatte(p) => qwen_image_rs::device::bind_thread(p.device()),
             #[cfg(feature = "mlx")]
             Resident::Mlx(_) | Resident::Klein(_) => {}
             Resident::None => {}
@@ -985,7 +1003,7 @@ impl DiffusionEngine {
             #[cfg(feature = "mlx")]
             Resident::Mlx(_) | Resident::Klein(_) => return Err(EngineError::new(ErrorKind::Internal, "MLX applies its LoRAs itself")),
             Resident::H3(p) => (p.device().clone(), p.dtype()),
-            Resident::Layered(_) | Resident::None => return Err(EngineError::new(ErrorKind::Internal, "no pipeline for the LoRAs")),
+            Resident::Layered(_) | Resident::PixelMatte(_) | Resident::None => return Err(EngineError::new(ErrorKind::Internal, "no pipeline for the LoRAs")),
         };
         let mut layers = Vec::with_capacity(asks.len());
         for (file, strength) in asks {
@@ -1064,6 +1082,12 @@ impl DiffusionEngine {
             Family::MiniMaxH3 => cfg!(not(feature = "mlx")) && h3::find_minimax_files(&self.models_root).is_some(),
             Family::Klein if cfg!(feature = "mlx") => self.klein_dir().is_some() && self.models_root.join(KLEIN_VAE).is_file(),
             Family::Klein => klein_cuda::find_files(&self.models_root, false).is_some(),
+            Family::PixelMatte => {
+                cfg!(feature = "cuda")
+                    && !cfg!(feature = "mlx")
+                    && self.gpu.as_ref().is_some_and(|g| g.total_bytes >= PIXELMATTE_MIN_VRAM)
+                    && qwen_image_rs::pixelmatte::find(&self.models_root).is_some()
+            }
         }
     }
 
@@ -1133,6 +1157,7 @@ impl DiffusionEngine {
             (Resident::H3(p), Family::H3) if p.kind() == H3Kind::PH3 => return Ok(()),
             (Resident::H3(p), Family::MiniMaxH3) if p.kind() == H3Kind::MiniMax => return Ok(()),
             (Resident::KleinCuda(_), Family::Klein) => return Ok(()),
+            (Resident::PixelMatte(_), Family::PixelMatte) => return Ok(()),
             #[cfg(feature = "mlx")]
             (Resident::Mlx(_), Family::Moss(_)) => return Ok(()),
             #[cfg(feature = "mlx")]
@@ -1287,6 +1312,20 @@ impl DiffusionEngine {
                 };
                 Resident::H3(H3Pipeline::load(&files, &mut report).map_err(err)?)
             }
+            Family::PixelMatte => {
+                let Some(dir) = qwen_image_rs::pixelmatte::find(&self.models_root) else {
+                    return Err(EngineError::new(
+                        ErrorKind::ModelMissing,
+                        format!(
+                            "no PixelMatte in {}: Hugging Face WhiteYC/PixelMatte's PRX-7B folder (config.json and model.safetensors)",
+                            self.models_root.join(qwen_image_rs::pixelmatte::DIR).join(qwen_image_rs::pixelmatte::PRX_DIR).display()
+                        ),
+                    ));
+                };
+                report(0.0, "Loading PixelMatte");
+                let device = qwen_image_rs::device::best_device().map_err(err)?;
+                Resident::PixelMatte(qwen_image_rs::pixelmatte::PixelMatte::load(&dir, &device).map_err(err)?)
+            }
         };
         if let Some(free) = self.free_now() {
             eprintln!("gn-diffusion: {family:?} loaded{}, {:.1} GB of the card free", if self.lean { " (lean)" } else { "" }, free as f64 / 1e9);
@@ -1390,6 +1429,53 @@ impl DiffusionEngine {
         };
         let header = Blob { width: rgba.width(), height: rgba.height(), channels: 4, index: 0 };
         Ok((DoneInfo { images: vec![header], texts: Vec::new(), seed: req.seed, elapsed_ms: started.elapsed().as_millis() as u64 }, vec![rgba.into_raw()]))
+    }
+
+    /// `pixelmatte/refine`: the picture (RGBA) and a trimap (one channel, 0 background, 128
+    /// unknown, 255 foreground) of the same size to the picture with the matte as its alpha, as
+    /// the perception engine's `vitmatte/refine` answers. The network's long side is held to
+    /// [`qwen_image_rs::pixelmatte::MAX_LONG_SIDE`].
+    fn pixelmatte(
+        &mut self,
+        req: &RunRequest,
+        blobs: &[Vec<u8>],
+        progress: &mut dyn FnMut(f32, &str),
+        cancel: &AtomicBool,
+        started: Instant,
+    ) -> Result<(DoneInfo, Vec<Vec<u8>>), EngineError> {
+        let (rgba, trimap, w, h) = pixelmatte_inputs(req, blobs)?;
+        let result = (|| {
+            self.ensure_loaded(Family::PixelMatte, progress)?;
+            if cancel.load(Ordering::SeqCst) {
+                return Err(EngineError::cancelled());
+            }
+            let Resident::PixelMatte(m) = &self.resident else { return Err(EngineError::new(ErrorKind::Internal, "no PixelMatte")) };
+            progress(0.3, "Matting the edges");
+            let rgb: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
+            m.matte(&rgb, trimap, w, h, req.seed, qwen_image_rs::pixelmatte::MAX_LONG_SIDE).map_err(|e| EngineError::new(kind_of(&e), e.to_string()))
+        })();
+        self.give_back();
+        let alpha = match result {
+            Ok(a) => a,
+            Err(e) => {
+                exit_if_poisoned(&e.message);
+                if matches!(e.kind, ErrorKind::Internal | ErrorKind::ModelUnreadable) {
+                    self.last_error = Some(e.message.clone());
+                }
+                if e.kind == ErrorKind::OutOfMemory {
+                    self.unload_after_oom();
+                }
+                return Err(e);
+            }
+        };
+        self.last_error = None;
+        let mut out = rgba.to_vec();
+        for (px, a) in out.as_chunks_mut::<4>().0.iter_mut().zip(&alpha) {
+            px[3] = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+        progress(1.0, "Done");
+        let header = Blob { width: w as u32, height: h as u32, channels: 4, index: 0 };
+        Ok((DoneInfo { images: vec![header], texts: Vec::new(), seed: req.seed, elapsed_ms: started.elapsed().as_millis() as u64 }, vec![out]))
     }
 
     /// Qwen-Image-Layered's three files and the Qwen tokenizer under the models root (ComfyUI's
@@ -1702,6 +1788,33 @@ fn edit2511_request(req: &RunRequest, blobs: &[Vec<u8>]) -> Result<Edit2511Reque
 /// AlphaAnything's default steps (its `adapter_config.json` says 50 for the 2511 bundle).
 pub const ALPHA_STEPS: u32 = 50;
 
+/// The most pixels a PixelMatte request may carry: its refiner runs at the picture's own size
+/// (the app sends at most 2048 × 2048).
+pub const PIXELMATTE_MAX_PIXELS: usize = 4096 * 4096;
+
+/// A matte request's RGBA picture and trimap bytes with its width and height.
+type MatteInputs<'a> = (&'a [u8], &'a [u8], usize, usize);
+
+/// A `pixelmatte/refine` request's RGBA picture and one-channel trimap, checked, with the size.
+fn pixelmatte_inputs<'a>(req: &RunRequest, blobs: &'a [Vec<u8>]) -> Result<MatteInputs<'a>, EngineError> {
+    let (Some(image), Some(mask)) = (req.image.as_ref(), req.mask.as_ref()) else {
+        return Err(EngineError::new(ErrorKind::BadRequest, "a matte needs a picture and a trimap"));
+    };
+    if image.channels != 4 || mask.channels != 1 || (image.width, image.height) != (mask.width, mask.height) {
+        return Err(EngineError::new(ErrorKind::BadRequest, "the picture must be RGBA and the trimap one channel of the same size"));
+    }
+    let (w, h) = (image.width as usize, image.height as usize);
+    if w == 0 || h == 0 || w * h > PIXELMATTE_MAX_PIXELS {
+        return Err(EngineError::new(ErrorKind::BadRequest, format!("a {w}×{h} matte is outside PixelMatte's sizes (at most {PIXELMATTE_MAX_PIXELS} pixels)")));
+    }
+    let rgba = bytes_of(image, blobs, "picture")?;
+    let trimap = bytes_of(mask, blobs, "trimap")?;
+    if rgba.len() != w * h * 4 || trimap.len() != w * h {
+        return Err(EngineError::new(ErrorKind::BadRequest, "the picture's or trimap's bytes do not match its size"));
+    }
+    Ok((rgba, trimap, w, h))
+}
+
 /// AlphaAnything's picture size: about 1024² in area, each side a multiple of 32, the aspect
 /// kept (`i2rgba_image_size`).
 pub fn alpha_size(width: u32, height: u32) -> (u32, u32) {
@@ -1817,6 +1930,7 @@ impl Engine for DiffusionEngine {
                 qwen_image_rs::device::free_vram(p.device()),
             ),
             Resident::KleinCuda(p) => (vec!["flux3-klein".to_string()], p.is_cuda(), qwen_image_rs::device::free_vram(p.device())),
+            Resident::PixelMatte(p) => (vec![qwen_image_rs::pixelmatte::DIR.to_string()], p.device().is_cuda(), qwen_image_rs::device::free_vram(p.device())),
             #[cfg(feature = "mlx")]
             Resident::Mlx(_) => (vec!["moss-image".to_string()], false, None),
             #[cfg(feature = "mlx")]
@@ -1904,6 +2018,9 @@ impl Engine for DiffusionEngine {
                 DoneInfo { images: Vec::new(), texts: vec!["warm".into()], seed: req.seed, elapsed_ms: started.elapsed().as_millis() as u64 },
                 Vec::new(),
             ));
+        }
+        if family == Family::PixelMatte {
+            return self.pixelmatte(req, blobs, progress, cancel, started);
         }
         if req.prompt.trim().is_empty() && req.model != TEMPLATE_MOSS_RESTORE {
             return Err(EngineError::new(ErrorKind::BadRequest, "a prompt is needed"));
@@ -2015,6 +2132,8 @@ impl Engine for DiffusionEngine {
             Family::Klein => 0,
             Family::H3 => H3_STEPS,
             Family::MiniMaxH3 => MINIMAX_H3_STEPS,
+            // Answered before this point (`Self::pixelmatte`).
+            Family::PixelMatte => 1,
         };
         let default_guidance = match family {
             Family::Moss(_) if [TEMPLATE_MOSS_TURBO, TEMPLATE_MOSS_EDIT_TURBO, TEMPLATE_MOSS_RESTORE].contains(&req.model.as_str()) => 1.0,
@@ -2162,7 +2281,9 @@ impl Engine for DiffusionEngine {
                 }
                 #[cfg(feature = "mlx")]
                 (Resident::Mlx(_) | Resident::Klein(_), _) => Err(EngineError::new(ErrorKind::Internal, "MLX runs before the LoRA stack")),
-                (Resident::Edit2511(_) | Resident::Layered(_) | Resident::None, _) => Err(EngineError::new(ErrorKind::Internal, "no pipeline")),
+                (Resident::Edit2511(_) | Resident::Layered(_) | Resident::PixelMatte(_) | Resident::None, _) => {
+                    Err(EngineError::new(ErrorKind::Internal, "no pipeline"))
+                }
             });
             log_previews(mode, &viewer);
             out
@@ -2937,6 +3058,50 @@ mod tests {
         std::fs::write(qwen.join("pytorch_lora_weights.safetensors"), tensors(&["transformer.a.lora_A.weight", "transformer.a.alpha"])).unwrap();
         assert_eq!(b.lora_strength().unwrap(), 1.);
         assert!(find_bundle(&root, "qwen_image_edit", "text_to_rgba").is_none());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// PixelMatte's checkpoint is found in either layout by its config, and is offered only on a
+    /// CUDA card of 24 GB or more; its request is a picture and a trimap of one size.
+    #[test]
+    fn pixelmatte_is_found_offered_on_big_cards_and_checks_its_inputs() {
+        use qwen_image_rs::pixelmatte::find;
+        let root = std::env::temp_dir().join(format!("gn-pixelmatte-{}", std::process::id()));
+        let prx = root.join("pixelmatte").join("PRX-7B");
+        std::fs::create_dir_all(&prx).unwrap();
+        std::fs::write(prx.join("model.safetensors"), b"").unwrap();
+        assert!(find(&root).is_none(), "no config yet");
+        let config = |backbone: &str| {
+            json!({"backbone_type": backbone, "resolution": 1024, "patch_size": 16, "noise_scale": 2.0,
+                   "refiner": {"channels": 96, "dilations": [1, 2], "sigma": 24.0, "amplitude": 0.5},
+                   "backbone": {"in_channels": 3, "patch_size": 16, "context_in_dim": 2048, "hidden_size": 3584, "mlp_ratio": 3.5,
+                                "num_heads": 28, "depth": 24, "axes_dim": [64, 64], "theta": 10000, "time_factor": 1000.0,
+                                "time_max_period": 10000, "bottleneck_size": 768}})
+            .to_string()
+        };
+        std::fs::write(prx.join("config.json"), config("hidream-o1")).unwrap();
+        assert!(find(&root).is_none(), "the HiDream backbone is not served");
+        std::fs::write(prx.join("config.json"), config("prx")).unwrap();
+        assert_eq!(find(&root), Some(prx.clone()));
+
+        let mut engine = DiffusionEngine::new(root.clone(), false);
+        engine.refused = None;
+        let card = |gb: usize| qwen_image_rs::device::Gpu { name: "card".into(), compute_cap: 120, total_bytes: gb << 30 };
+        engine.gpu = Some(card(16));
+        assert!(!engine.installed().contains(&TEMPLATE_PIXELMATTE), "a 16 GB card is not offered it");
+        engine.gpu = Some(card(24));
+        assert_eq!(engine.installed().contains(&TEMPLATE_PIXELMATTE), cfg!(feature = "cuda") && !cfg!(feature = "mlx"));
+        assert_eq!((task_of(TEMPLATE_PIXELMATTE), family_of(TEMPLATE_PIXELMATTE)), (Some("matte"), Some(Family::PixelMatte)));
+
+        let mut r = req(TEMPLATE_PIXELMATTE, "matte");
+        let blobs = vec![vec![0u8; 3 * 2 * 4], vec![128u8; 3 * 2]];
+        assert_eq!(pixelmatte_inputs(&r, &blobs).unwrap_err().kind, ErrorKind::BadRequest, "no picture");
+        r.image = Some(Blob { width: 3, height: 2, channels: 4, index: 0 });
+        r.mask = Some(Blob { width: 3, height: 2, channels: 1, index: 1 });
+        let (rgba, tri, w, h) = pixelmatte_inputs(&r, &blobs).unwrap();
+        assert_eq!((rgba.len(), tri.len(), w, h), (24, 6, 3, 2));
+        r.mask = Some(Blob { width: 2, height: 3, channels: 1, index: 1 });
+        assert!(pixelmatte_inputs(&r, &blobs).is_err(), "sizes differ");
         std::fs::remove_dir_all(&root).ok();
     }
 

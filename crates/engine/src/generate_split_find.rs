@@ -269,13 +269,13 @@ pub(super) fn matte_all(
     let mut alphas = None;
     if matches!(edges, Edges::Auto | Edges::Vitmatte) {
         ctx.progress(0.08, "Matting hair");
-        alphas = crate::select_ml_cmds::vitmatte_alphas(backend, picture, area, &instances, only, ctx)?;
+        alphas = crate::select_ml_cmds::vitmatte_alphas(backend, picture, area, &instances, only, false, ctx)?;
         if alphas.is_none() {
             // Once more: the first split of a session got nothing back from ViTMatte and fell
             // back to the whole-frame matte and then the refined mask (measured in the app
             // 2026-11-04, cold runs only).
             ctx.check()?;
-            alphas = crate::select_ml_cmds::vitmatte_alphas(backend, picture, area, &instances, only, ctx)?;
+            alphas = crate::select_ml_cmds::vitmatte_alphas(backend, picture, area, &instances, only, false, ctx)?;
         }
         used = Edges::Vitmatte;
     }

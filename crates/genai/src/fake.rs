@@ -12,6 +12,8 @@ use std::time::Duration;
 pub struct Options {
     pub delay_ms: u64,
     pub fail: Option<String>,
+    /// Templates whose requests fail (an out-of-memory on one model, say), the rest answering.
+    pub fail_models: Vec<String>,
     pub color: [u8; 4],
     pub echo: bool,
     pub progress_steps: u32,
@@ -58,6 +60,7 @@ impl Default for Options {
         Self {
             delay_ms: 0,
             fail: None,
+            fail_models: Vec::new(),
             color: [200, 40, 40, 255],
             echo: false,
             progress_steps: 4,
@@ -281,6 +284,9 @@ impl Engine for FakeEngine {
         }
         if let Some(e) = &self.options.fail {
             return Err(EngineError::new(ErrorKind::Internal, e));
+        }
+        if self.options.fail_models.contains(&req.model) {
+            return Err(EngineError::new(ErrorKind::OutOfMemory, format!("{} ran out of card memory", req.model)));
         }
         // A warm-up loads (the delay above) and generates nothing, as the real worker answers one.
         if req.params.get("warmup").and_then(Value::as_bool) == Some(true) {

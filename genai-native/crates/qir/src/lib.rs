@@ -53,6 +53,7 @@ pub mod model;
 pub mod moss;
 pub mod nvfp4;
 pub mod pipeline;
+pub mod pixelmatte;
 pub mod preview;
 pub mod profile;
 pub mod q8;
