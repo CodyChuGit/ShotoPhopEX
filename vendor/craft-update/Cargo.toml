@@ -1,5 +1,5 @@
 # ShotoPhopEX: a copy of craft-update from storytold/craft-libs at rev
-# c42183229348285eb1e4e735e84fd5315fc3708e (crates/update), used through [patch] in the root
+# a7ad9b7039edd9fdde0fe497af2b24a513a431ac (crates/update), used through [patch] in the root
 # Cargo.toml. Changes (search `ShotoPhopEX` in src/): self_update picks the download by every stem
 # the app lists (App::stems), not just App::id, so ShotoPhopEX finds its shotophopex-<ver>-<os>-<arch>
 # release files; the Windows Installer publisher is ShotoPhopEX; ArtCraft's signed release catalog
@@ -32,9 +32,9 @@ ui = ["dep:egui", "dep:image", "dep:craft-ui", "dep:craft-host", "dep:craft-them
 
 [dependencies]
 egui = { version = "0.37", default-features = false, optional = true }
-craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e", optional = true }
-craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e", optional = true }
-craft-host = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e", features = ["ui"], optional = true }
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "a7ad9b7039edd9fdde0fe497af2b24a513a431ac", optional = true }
+craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "a7ad9b7039edd9fdde0fe497af2b24a513a431ac", optional = true }
+craft-host = { git = "https://github.com/storytold/craft-libs", rev = "a7ad9b7039edd9fdde0fe497af2b24a513a431ac", features = ["ui"], optional = true }
 # Decodes the app icon the update dialogs show (`Host::icon_png`); PNG only.
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 serde = { version = "1", features = ["derive"] }
@@ -50,8 +50,8 @@ chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 semver = { version = "1", features = ["serde"] }
 
 [dev-dependencies]
-craft-testkit = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
-craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e", features = ["suite"] }
+craft-testkit = { git = "https://github.com/storytold/craft-libs", rev = "a7ad9b7039edd9fdde0fe497af2b24a513a431ac" }
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "a7ad9b7039edd9fdde0fe497af2b24a513a431ac", features = ["suite"] }
 flate2 = "1"
 
 [target.'cfg(unix)'.dependencies]
