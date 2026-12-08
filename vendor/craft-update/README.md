@@ -1,7 +1,7 @@
 # craft-update (ShotoPhopEX copy)
 
 A copy of `crates/update` from [storytold/craft-libs](https://github.com/storytold/craft-libs) at
-rev `6e03f65bf45181db77ba6229716e6624db9eb25b`, used in place of the git dependency through
+rev `a7ad9b7039edd9fdde0fe497af2b24a513a431ac`, used in place of the git dependency through
 `[patch."https://github.com/storytold/craft-libs"]` in the root `Cargo.toml`. MIT OR Apache-2.0,
 as upstream (`LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`).
 
@@ -24,3 +24,7 @@ A second change (also marked `ShotoPhopEX`): the Windows Installer publisher in 
 (`PUBLISHER`, also used for the launcher's HKCU key in `src/msi_copy.rs`) is `ShotoPhopEX`, the
 MSI's own Manufacturer since 0.1.2, instead of upstream's `Learning Machines LLC`. So the updater
 only ever recognises this fork's installs, never an upstream PhotoCraft install.
+
+A third change (also marked `ShotoPhopEX`): `SignedCatalog::fetch` in `src/catalog.rs` never asks
+ArtCraft's signed release catalog (`getartcraft.com`), so every check goes straight to this
+fork's GitHub releases, the fallback upstream already has.
