@@ -681,6 +681,8 @@ mod tests {
         app.session.execute("layer.groupLayers", json!({"layer": card, "name": "Group"})).unwrap();
         let group = app.session.active().unwrap().doc.layers.iter().find(|l| l.name == "Group").unwrap().id;
         app.session.execute("layer.select", json!({"layer": group})).unwrap();
+        // ShotoPhopEX: Sample All Layers off (the fork turns it on by default for Object Selection).
+        app.ui.tool_options.sample_all.object_selection = false;
         let u = hover(&mut app, [100.0, 80.0]);
         assert!(u.shown.is_none(), "the group's click commits the whole canvas - hover names no composite object");
         assert!(u.hint.is_none(), "and the click gives no #5246 error - hover hints nothing");

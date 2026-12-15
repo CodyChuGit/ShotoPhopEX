@@ -167,7 +167,8 @@ fn the_mode_is_readable_through_the_control_channel() {
 fn every_mode_keeps_todays_remove_params_and_fill() {
     let mut o = crate::state::ToolOptions::default();
     let off = super::remove_params(&o, true, false);
-    assert_eq!(off, json!({"sampleAllLayers": false, "newLayer": false}));
+    // ShotoPhopEX: our own generative fill (its Generative check, on by default) adds its keys.
+    assert_eq!(off, json!({"sampleAllLayers": false, "newLayer": false, "generative": true, "variations": 2}));
     for mode in [GenerativeMode::Auto, GenerativeMode::On] {
         o.remove_generative.mode = mode;
         assert_eq!(super::remove_params(&o, true, false), off, "{mode:?} sends the params Off sends");

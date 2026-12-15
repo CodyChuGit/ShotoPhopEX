@@ -447,6 +447,8 @@ fn object_selection_finder_click_on_a_uniform_background_selects_the_whole_canva
     let mut app = app();
     app.ui.tool = Tool::ObjectSelection;
     app.ui.tool_options.object_finder = true;
+    // ShotoPhopEX: Sample All Layers off (the fork turns it on by default for Object Selection).
+    app.ui.tool_options.sample_all.object_selection = false;
     let m = egui::Modifiers::NONE;
     tool_event(&mut app, ToolEvent::Down { x: 50.0, y: 30.0, pressure: 1.0 }, m);
     tool_event(&mut app, ToolEvent::Up { x: 50.0, y: 30.0 }, m);

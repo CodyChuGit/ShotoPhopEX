@@ -40,6 +40,8 @@ fn app() -> Box<PhotocraftApp> {
     app.run("select.deselect", json!({})).unwrap();
     app.ui.tool = Tool::ObjectSelection;
     app.ui.tool_options.object_finder = true;
+    // ShotoPhopEX: Sample All Layers off (the fork turns it on by default for Object Selection).
+    app.ui.tool_options.sample_all.object_selection = false;
     app
 }
 
