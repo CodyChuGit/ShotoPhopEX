@@ -123,6 +123,8 @@ echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
 cp "$WORK/bin/photocraft" "$APP/Contents/MacOS/PhotoCraft"
+# The CLI too, beside the app: Preferences › AI Integrations points MCP clients at it
+# (`photocraft-cli mcp`), and it starts the app when an agent needs it.
 cp "$WORK/bin/photocraft-cli" "$APP/Contents/MacOS/photocraft-cli"
 cp "$ROOT/assets/app-icon/photocraft.icns" "$APP/Contents/Resources/PhotoCraft.icns"
 # MLX's Metal kernels, built with mlx-sys (gn-mlx points MLX here at start-up).
@@ -130,8 +132,9 @@ cp "$ROOT/assets/app-icon/photocraft.icns" "$APP/Contents/Resources/PhotoCraft.i
 METALLIB="$(find "$CARGO_TARGET_DIR/${TARGETS[0]}/release/build" -path '*/mlx-sys-*/out/build/lib/mlx.metallib' -exec stat -f '%m %N' {} + 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)"
 [[ -f "$METALLIB" ]] || { echo "error: no mlx.metallib under $CARGO_TARGET_DIR/${TARGETS[0]}/release/build (build with native-mlx)" >&2; exit 1; }
 cp "$METALLIB" "$APP/Contents/Resources/mlx.metallib"
-# Notices for the bundled font fallback, included before the bundle is signed.
-cp "$ROOT/NOTICE" "$ROOT/ATTRIBUTION.md" "$APP/Contents/Resources/"
+# The licences, and the notices for the bundled font fallback, included before the bundle is signed.
+cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/NOTICE" "$ROOT/ATTRIBUTION.md" \
+  "$APP/Contents/Resources/"
 # Licences of the embedded craft-fonts fonts (only when built with CRAFT_FONTS_DIR).
 if [[ -n "${CRAFT_FONTS_DIR:-}" ]]; then
   mkdir -p "$APP/Contents/Resources/Licenses"
