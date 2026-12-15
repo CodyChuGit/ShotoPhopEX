@@ -2,15 +2,18 @@
 //! Healing Brush. Also holds the cells the toning and selection families share.
 
 use craft::behavior::{IconId, NumberCodec, Value};
-use craft::ui::buttons::ToggleButton;
+use craft::ui::buttons::{Button, ToggleButton};
 use craft::ui::choice::{Checkbox, Radio, RadioGroup, Segmented};
 use craft::ui::contract::{Bind, Entry, FieldLayout, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing, bind_tracked};
-use craft::ui::display::Divider;
+use craft::ui::display::{Divider, Shade, Text};
 use craft::ui::form::Field;
 use craft::ui::layout_components::Row;
 use craft::ui::pickers::Select;
+use craft::ui::popover::Popover;
 use craft::ui::primitives::IconSpec;
+use craft::ui::runtime::access::PopupKind;
 use craft::ui::runtime::env::Env;
+use craft::ui::style::TypeRole;
 use craft::ui::text::{NumberField, NumberValue, RangeAlert};
 use photocraft_engine::presets::PresetsExt;
 use serde_json::Value as Json;
@@ -84,16 +87,22 @@ pub(super) fn remove(ui: &mut egui::Ui, app: &mut PhotocraftApp) -> Option<Range
     ];
     Segmented::new(tl!("Brushed area").to_owned(), bind_tracked!(app.ui.tool_options => remove_subtract), &modes).show(ui);
     Divider::vertical().show(ui);
+    // ShotoPhopEX: with a native worker set up the Generative check below fills through the model;
+    // upstream's mode button (no generative fill wired) is shown only without one.
+    let generative_fill = crate::retouch_ui::server_configured(app);
+    if !generative_fill {
+        generative_mode(ui, app);
+    }
     let (sample_all, after_each, new_layer) = bind_tracked!(app.ui.tool_options => sample_all.remove, remove_after_each_stroke, remove_new_layer);
     // The reference's options bar, in its order and words (#12546).
     check(ui, tl!("Sample all layers"), sample_all, true, Some(tl!("Sample content from all visible layers")));
     check(ui, tl!("Remove after each stroke"), after_each, true, Some(tl!("Remove area after a single stroke")));
     check(ui, tl!("Create new layer"), new_layer, composite, Some(tl!("Create new layer with results")));
     // ShotoPhopEX: the hole filled through the fill model (a masked layer either way), once a native worker is set up.
-    if crate::retouch_ui::server_configured(app) {
+    if generative_fill {
         Divider::vertical().show(ui);
-        check(ui, tl!("Generative"), bind_tracked!(app.ui.tool_options => remove_generative), true, Some(tl!(GENERATIVE_TIP)));
-        if app.ui.tool_options.remove_generative {
+        check(ui, tl!("Generative"), bind_tracked!(app.ui.tool_options => remove_generative_fill), true, Some(tl!(GENERATIVE_TIP)));
+        if app.ui.tool_options.remove_generative_fill {
             check(ui, tl!("Best of two"), bind_tracked!(app.ui.tool_options => remove_pick_best), true, Some(tl!(BEST_OF_TWO_TIP)));
         }
     }
@@ -104,17 +113,86 @@ pub(super) fn remove(ui: &mut egui::Ui, app: &mut PhotocraftApp) -> Option<Range
 const GENERATIVE_TIP: &str = "Fill from the generative model: slower, far better on textures and patterns (needs the native worker)";
 /// ShotoPhopEX: the tooltip of Best of two.
 const BEST_OF_TWO_TIP: &str = "Run two candidates and show the one that looks untouched; off, one candidate, about half the time";
+/// Whether the Remove tool's Generative AI mode popup is open, kept by the framework per viewer.
+#[derive(Clone, Copy, Default)]
+struct GenerativeOpen(bool);
+
+/// Why Auto and Generative AI on are greyed: no generative fill is wired through craft-ai-integrations yet.
+const NO_GENERATIVE_FILL: &str = "Generative fill is not available in PhotoCraft yet, so the Remove tool fills without generative AI";
+
+/// The Remove tool's Generative AI mode button and its popup (#12558): Mode (Auto, Generative AI on,
+/// Generative AI off) and Generative AI processing (Cloud, Device), the processing greyed while the mode
+/// is Off. The button shows the current mode. Auto and On are greyed with the reason, since no generative
+/// fill is available; Off keeps today's fill.
+fn generative_mode(ui: &mut egui::Ui, app: &mut PhotocraftApp) {
+    use crate::state::{GenerativeMode, GenerativeProcessing};
+    // Copies, written back only on a pick: a borrow of the tracked options every frame moves their revision.
+    let mut picked = app.ui.tool_options.remove_generative;
+    let caption = match picked.mode {
+        GenerativeMode::Auto => tl!("Auto"),
+        GenerativeMode::On => tl!("Generative AI on"),
+        GenerativeMode::Off => tl!("Generative AI off"),
+    };
+    let off = picked.mode == GenerativeMode::Off;
+    Row::new().show(ui, |ui, cx| {
+        let open = &mut cx.memory.shown::<GenerativeOpen>(cx.id).0;
+        let button = Button::new(caption.to_owned())
+            .trailing_icon(IconId::new("chevron_down"))
+            .popup(PopupKind::Dialog)
+            .expanded(*open)
+            .tooltip(tl!("Choose whether the Remove tool can use generative AI. Auto decides depending on the scene").to_owned())
+            .show(ui)
+            .response;
+        if craft::ui::contract::clicked(&button) {
+            *open = !*open;
+        }
+        Popover::new(tl!("Generative AI mode").to_owned(), Bind::bound(open)).opened_by(&button).show(ui, |ui, _| {
+            Text::new(tl!("Mode").to_owned()).role(TypeRole::BodyStrong).show(ui);
+            RadioGroup::new(tl!("Mode").to_owned(), Bind::bound(&mut picked.mode)).show(ui, |ui, _| {
+                let why = tl!(NO_GENERATIVE_FILL).to_owned();
+                Radio::new(GenerativeMode::Auto)
+                    .label(tl!("Auto").to_owned())
+                    .detail(tl!("May use generative AI").to_owned())
+                    .enabled(false)
+                    .tooltip(why.clone())
+                    .show(ui);
+                Radio::new(GenerativeMode::On).label(tl!("Generative AI on").to_owned()).enabled(false).tooltip(why).show(ui);
+                Radio::new(GenerativeMode::Off).label(tl!("Generative AI off").to_owned()).show(ui);
+            });
+            Divider::horizontal().show(ui);
+            let shade = if off { Shade::Faint } else { Shade::Normal };
+            Text::new(tl!("Generative AI processing").to_owned()).role(TypeRole::BodyStrong).shade(shade).enabled(!off).show(ui);
+            RadioGroup::new(tl!("Generative AI processing").to_owned(), Bind::bound(&mut picked.processing)).enabled(!off).show(ui, |ui, _| {
+                Radio::new(GenerativeProcessing::Cloud).label(tl!("Cloud").to_owned()).enabled(!off).show(ui);
+                Radio::new(GenerativeProcessing::Device).label(tl!("Device").to_owned()).enabled(!off).show(ui);
+            });
+        });
+    });
+    if picked != app.ui.tool_options.remove_generative {
+        app.ui.tool_options.remove_generative = picked;
+    }
+}
 
 /// Patch's options: the lasso's operation, then Normal (Source / Destination) or Content-Aware.
 pub(super) fn patch(ui: &mut egui::Ui, app: &mut PhotocraftApp) -> Option<RangeAlert> {
     crate::panels::options_bar::selection::operation_segments(app, ui, true);
     Divider::vertical().show(ui);
     let kinds = [Entry::new(false, tl!("Normal")), Entry::new(true, tl!("Content-Aware"))];
-    choose(ui, tl!("Patch"), bind_tracked!(app.ui.tool_options => patch_content_aware), &kinds, true, None);
+    choose(ui, tl!("Patch"), bind_tracked!(app.ui.tool_options => patch_content_aware), &kinds, true, Some(tl!("Choose how the Patch tool fills a selection")));
     let alert = if app.ui.tool_options.patch_content_aware {
         let (structure, color, sample_all) = bind_tracked!(app.ui.tool_options => patch_structure, patch_color, sample_all.patch);
-        let structure = number(tl!("Structure"), structure, 1.0..=7.0).whole().show(ui).out_of_range;
-        let color = number(tl!("Color"), color, 0.0..=10.0).whole().show(ui).out_of_range;
+        let structure = number(tl!("Structure"), structure, 1.0..=7.0)
+            .whole()
+            .popup_slider()
+            .tooltip(tl!("Control how closely the patch preserves edges and texture"))
+            .show(ui)
+            .out_of_range;
+        let color = number(tl!("Color"), color, 0.0..=10.0)
+            .whole()
+            .popup_slider()
+            .tooltip(tl!("Control how much the patch color adapts to its surroundings"))
+            .show(ui)
+            .out_of_range;
         check(ui, tl!("Sample All Layers"), sample_all, true, None);
         first(structure, color)
     } else {
