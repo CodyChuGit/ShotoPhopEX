@@ -7,7 +7,7 @@ use super::*;
 use crate::canvas::{ToolEvent, tool_event};
 
 /// A 100×60 document with a layer, talking to `url`, the Object Selection tool chosen.
-fn app(url: &str) -> PhotocraftApp {
+fn app(url: &str) -> Box<PhotocraftApp> {
     let mut a = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
     a.run("file.new", json!({"width": 100, "height": 60})).unwrap();
     a.run("layer.new.layer", json!({})).unwrap();
@@ -17,6 +17,8 @@ fn app(url: &str) -> PhotocraftApp {
         p.integrations.allow_research_models = false;
     });
     a.ui.tool = Tool::ObjectSelection;
+    // The selection's contextual task bar would sit under some of the clicks below.
+    a.ui.panels.context_task_bar = false;
     // The new, empty layer is active: the classical rectangle wants pixels under it.
     a.ui.tool_options.sample_all.object_selection = true;
     a.sync_views();
@@ -70,9 +72,9 @@ fn a_drag_is_a_box_prompt_and_ctrl_clicks_refine_the_last_object() {
     // Another edit in between ends the refinement: the next click is a new object.
     a.run("select.rect", json!({"x": 0, "y": 0, "width": 5, "height": 5})).unwrap();
     click(&mut a, 50.0, 30.0, none);
-    let (_, p) = last_params(&a);
+    let (id, p) = last_params(&a);
     assert!(p.get("negativePoints").is_none());
-    assert_eq!(p["points"], json!([[50.0, 30.0]]));
+    assert_eq!(p["points"], json!([[50.0, 30.0]]), "{id}: {p}");
     // Back in New mode: ⇧-click adds a new object, ⌥-click subtracts one, fresh detections.
     a.ui.tool_options.object_refine = false;
     click(&mut a, 70.0, 30.0, egui::Modifiers::SHIFT);
@@ -89,12 +91,15 @@ fn a_drag_is_a_box_prompt_and_ctrl_clicks_refine_the_last_object() {
     let plain = selection_bounds(&a).unwrap();
     a.ui.tool_options.object_widen = 6.0;
     a.ui.tool_options.object_fill_holes = true;
+    // A click inside the selection in New mode deselects (upstream 0.24, #12853): start clear.
+    a.run("select.deselect", json!({})).unwrap();
     click(&mut a, 30.0, 30.0, none);
     let p = last_params(&a).1;
     assert_eq!((p["grow"].as_f64(), p["fillHoles"].as_bool(), p.get("soften")), (Some(6.0), Some(true), None));
     assert_eq!(selection_bounds(&a).map(|b| b.x0), Some(plain.x0 - 6), "the same object, widened");
     // Soften feathers beyond the widened edge (a Gaussian tail), so only the parameter is checked.
     a.ui.tool_options.object_soften = 2.5;
+    a.run("select.deselect", json!({})).unwrap();
     click(&mut a, 30.0, 30.0, none);
     assert_eq!(last_params(&a).1["soften"].as_f64(), Some(2.5));
 }
@@ -103,8 +108,8 @@ fn a_drag_is_a_box_prompt_and_ctrl_clicks_refine_the_last_object() {
 fn the_finder_probes_a_resting_pointer_and_the_click_applies_the_probe() {
     let fake = FakeNative::start().unwrap();
     let mut a = app(&fake.url);
-    let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui_state(
-        |ui, app: &mut PhotocraftApp| {
+    let mut h = Harness::builder().with_context(a.ctx().clone()).with_size(vec2(700.0, 500.0)).build_ui_state(
+        |ui, app: &mut Box<PhotocraftApp>| {
             if !ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
                 return;
             }
@@ -117,8 +122,8 @@ fn the_finder_probes_a_resting_pointer_and_the_click_applies_the_probe() {
     h.run_steps(4);
     // The pointer rests over the picture: after the delay the finder asks (inline here) and the
     // probe is kept, with its tint texture; the status bar shows nothing of it.
-    let xf = ViewXform::active(h.state()).unwrap();
-    let at = xf.to_screen(30.0, 20.0);
+    let xf = crate::canvas::document_display::active_view(h.state()).unwrap();
+    let at = xf.to_screen(craft::behavior::kurbo::Point::new(30.0, 20.0));
     h.hover_at(at);
     h.run_steps(2);
     std::thread::sleep(std::time::Duration::from_millis((PROBE_DELAY * 1000.0) as u64 + 60));
@@ -157,7 +162,7 @@ fn the_finder_probes_a_resting_pointer_and_the_click_applies_the_probe() {
     });
     h.state_mut().ui.object_select = Default::default();
     h.state_mut().ui.tool = Tool::ObjectSelection;
-    let far = xf.to_screen(80.0, 50.0);
+    let far = xf.to_screen(craft::behavior::kurbo::Point::new(80.0, 50.0));
     h.hover_at(far);
     h.run_steps(2);
     std::thread::sleep(std::time::Duration::from_millis((PROBE_DELAY * 1000.0) as u64 + 60));

@@ -148,6 +148,12 @@ pub fn dot(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     if cfg!(target_arch = "wasm32") {
         return;
     }
+    // The status bar runs its trailing group twice when it measures it (a sizing pass first). Only
+    // the real run takes clicks, so the dot's id is used once a pass (no id clash).
+    if ui.is_sizing_pass() {
+        ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+        return;
+    }
     let t = Tokens::get(ui.ctx());
     let nst = native_state(app);
     let (r, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::click());
