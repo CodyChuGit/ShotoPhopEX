@@ -1,5 +1,5 @@
 # ShotoPhopEX: a copy of craft-update from storytold/craft-libs at rev
-# 5645472602bd6021c93542c3706c83d58ee1795d (crates/update), used through [patch] in the root
+# a7a019e1a4b923a2cd3d75f367214e3d56f92c6f (crates/update), used through [patch] in the root
 # Cargo.toml. Changes (search `ShotoPhopEX` in src/): self_update picks the download by every stem
 # the app lists (App::stems), not just App::id, so ShotoPhopEX finds its shotophopex-<ver>-<os>-<arch>
 # release files; the Windows Installer publisher is ShotoPhopEX; ArtCraft's signed release catalog
@@ -16,27 +16,37 @@ repository = "https://github.com/storytold/craft-libs"
 autotests = false
 
 [lib]
+# The lib's test target is the crate's one test executable: its trials and, with `screen-testing`, the
+# screen tests in tests/it.
 harness = false
+
+[[test]]
+# Links the library without `cfg(test)`, as an app builds it, so it sees the shipped download-link
+# rules; `tests/it` is folded into the lib's test target above and can't.
+name = "release_build"
+path = "tests/release_build.rs"
 
 [lints.rust]
 unsafe_code = "forbid"
 
 [features]
+suite = ["screen-testing", "craft-ui/suite"]
+# Opt-in migration of first party Flatpak bundles to the ArtCraft OCI remote.
 oci_migration = []
 default = []
 # Developer builds only: downloads from a mirror on loopback, and plain HTTP from remote hosts. No other feature turns it on.
 local-mirror = []
-suite = ["screen-testing", "craft-ui/suite"]
+ui = ["dep:egui", "dep:craft-ui", "dep:craft-host", "dep:craft-theme"]
+# The dialog stories, the updater's test seams and the integration binary `tests/it`.
 screen-testing = ["ui", "craft-ui/testing"]
-ui = ["dep:egui", "dep:image", "dep:craft-ui", "dep:craft-host", "dep:craft-theme"]
 
 [dependencies]
 egui = { version = "0.37", default-features = false, optional = true }
-craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d", optional = true }
-craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d", optional = true }
-craft-host = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d", features = ["ui"], optional = true }
-# Decodes the app icon the update dialogs show (`Host::icon_png`); PNG only.
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "a7a019e1a4b923a2cd3d75f367214e3d56f92c6f", optional = true }
+# `Tone` for the dialogs' notices.
+craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "a7a019e1a4b923a2cd3d75f367214e3d56f92c6f", optional = true }
+# `Host::app`: the name the update dialogs show; `AppIconSource`: the updater's app's icon as `AppIcon` draws it.
+craft-host = { git = "https://github.com/storytold/craft-libs", rev = "a7a019e1a4b923a2cd3d75f367214e3d56f92c6f", features = ["ui"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"
@@ -46,12 +56,14 @@ base64 = "0.22"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "pem"] }
 toml = { version = "=1.1.8", default-features = false, features = ["parse", "serde", "std"] }
 ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "_ring", "gzip", "platform-verifier"] }
-chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 semver = { version = "1", features = ["serde"] }
 
 [dev-dependencies]
-craft-testkit = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
-craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d", features = ["suite"] }
+craft-testkit = { git = "https://github.com/storytold/craft-libs", rev = "a7a019e1a4b923a2cd3d75f367214e3d56f92c6f" }
+# PNG icons for the dialog trials.
+image = { version = "0.25", default-features = false, features = ["png"] }
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "a7a019e1a4b923a2cd3d75f367214e3d56f92c6f", features = ["suite"] }
 flate2 = "1"
 
 [target.'cfg(unix)'.dependencies]

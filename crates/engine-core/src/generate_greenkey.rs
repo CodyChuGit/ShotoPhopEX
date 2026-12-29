@@ -58,7 +58,7 @@ enum HintKind {
 pub(super) fn enabled(s: &Session) -> std::result::Result<(), String> {
     web_unavailable()?;
     let d = s.active().ok_or("no document open")?;
-    crate::cutout_cmds::check(&d.doc, crate::active_layer_of(s)?)
+    crate::cutout_cmds::generative_check(&d.doc, crate::active_layer_of(s)?)
 }
 
 /// Is this pixel a screen colour, and which?
@@ -196,7 +196,7 @@ fn despill_hook(rgba: &mut [u8], screen: Screen, strength: f32) -> bool {
 /// `layer.matting.keyGreenScreen`.
 pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
-    crate::cutout_cmds::check(doc, crate::active_layer_of(s).map_err(EngineError::Other)?).map_err(EngineError::Other)?;
+    crate::cutout_cmds::generative_check(doc, crate::active_layer_of(s).map_err(EngineError::Other)?).map_err(EngineError::Other)?;
     let screen_arg = match opt_str(KEY_GREEN, p, "screen", 10)? {
         None | Some("auto") => None,
         Some("green") => Some(Screen::Green),

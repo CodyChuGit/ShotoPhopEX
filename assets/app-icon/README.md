@@ -35,7 +35,9 @@ the PhotoCraft kitsune (upstream storytold/photocraft, `assets/app-icon/` there)
 - `photocraft.icns`: macOS bundle icon (`CFBundleIconFile`).
 - `photocraft.ico`: Windows icon, 16–256 px, embedded in the `.exe` by `apps/photocraft/build.rs`.
 - `hicolor/<size>/apps/ai.storyteller.photocraft.png` (16–512) and `hicolor/scalable/...svg`:
-  Linux icon theme.
+  Linux icon theme. The scalable slot wraps the 512 px render (same artwork) because QtSvg drops
+  the trace's 319 KB ink path and draws only the silhouette in Qt-based launchers. The wrapper
+  carries both `href` and `xlink:href` so Qt 5 and Qt 6 renderers load it.
 
 The file names stay `photocraft.*` because `build.rs`, `app_icon.rs`, `brand.rs` and the
 packaging scripts read them by name.

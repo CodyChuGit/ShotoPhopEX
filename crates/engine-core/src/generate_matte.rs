@@ -57,7 +57,7 @@ pub(super) const SUBJECT_PROMPT: &str = "the main subject";
 pub(super) fn plan_remove_bg(s: &Session, p: &Value) -> Result<MattePlan> {
     let layer = layer_param(s, p)?;
     let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
-    crate::cutout_cmds::check(doc, doc.layer(layer).ok_or(EngineError::NoLayer(layer))?).map_err(EngineError::Other)?;
+    crate::cutout_cmds::generative_check(doc, doc.layer(layer).ok_or(EngineError::NoLayer(layer))?).map_err(EngineError::Other)?;
     let subject = opt_str(REMOVE_BG, p, "prompt", MAX_PROMPT_CHARS)?.map(str::trim).unwrap_or("").to_string();
     // `auto`: the matte model (research licence) when the preference allows it, else the
     // permissive detector (SAM 3.1), whose mask is hard-edged but needs no opt-in.
@@ -95,7 +95,7 @@ pub(super) fn plan_remove_bg(s: &Session, p: &Value) -> Result<MattePlan> {
 pub(super) fn remove_bg_enabled(s: &Session) -> std::result::Result<(), String> {
     web_unavailable()?;
     let d = s.active().ok_or("no document open")?;
-    crate::cutout_cmds::check(&d.doc, crate::active_layer_of(s)?)
+    crate::cutout_cmds::generative_check(&d.doc, crate::active_layer_of(s)?)
 }
 
 /// The size a matte request goes out at: within [`MAX_MATTE_REQUEST_PIXELS`], sides in

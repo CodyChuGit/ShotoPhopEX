@@ -1,7 +1,7 @@
 # craft-update (ShotoPhopEX copy)
 
 A copy of `crates/update` from [storytold/craft-libs](https://github.com/storytold/craft-libs) at
-rev `5645472602bd6021c93542c3706c83d58ee1795d`, used in place of the git dependency through
+rev `a7a019e1a4b923a2cd3d75f367214e3d56f92c6f`, used in place of the git dependency through
 `[patch."https://github.com/storytold/craft-libs"]` in the root `Cargo.toml`. MIT OR Apache-2.0,
 as upstream (`LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`).
 

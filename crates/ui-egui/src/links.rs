@@ -10,6 +10,14 @@ use crate::PhotocraftApp;
 pub const UPSTREAM: &str = "https://github.com/storytold/photocraft";
 pub const GITHUB: &str = "https://github.com/CodyChuGit/ShotoPhopEX";
 pub const ISSUES: &str = "https://github.com/CodyChuGit/ShotoPhopEX/issues";
+/// The user guides (upstream's `docs/user/guides/`), which Convert Tool Presets' tutorials link opens.
+pub const TUTORIALS: &str = "https://github.com/storytold/photocraft/tree/main/docs/user/guides";
+/// The user guide page about painting on a Smart Object (upstream's `docs/user/guides/paint-on-a-smart-object.md`), which the
+/// Classic gradient's Smart Object alert (#12584) and the painting tools' rasterize question (#28508) open with Learn More.
+pub const SMART_OBJECT_HELP: &str = "https://github.com/storytold/photocraft/blob/main/docs/user/guides/paint-on-a-smart-object.md";
+/// The user guide page about painting on a type layer (upstream's `docs/user/guides/paint-on-a-type-layer.md`), which the painting
+/// tools' rasterize question opens with Learn More (#28508).
+pub const TYPE_LAYER_HELP: &str = "https://github.com/storytold/photocraft/blob/main/docs/user/guides/paint-on-a-type-layer.md";
 
 /// Help-menu link commands: (id, url). Labels live in `menus::UI_COMMANDS`.
 pub const COMMANDS: &[(&str, &str)] = &[("help.upstreamProject", UPSTREAM), ("help.github", GITHUB), ("help.reportIssue", ISSUES)];
@@ -37,6 +45,15 @@ pub fn open(app: &mut PhotocraftApp, ctx: &egui::Context, url: &str) -> Value {
     let template = "Opened {url}";
     app.ui.status = crate::i18n::fmt(tl!(template), &[("url", url)]);
     json!({"url": url})
+}
+
+/// Open a saved local file through the platform `open_url` service (no-op when unset, as on
+/// the web), reporting a failure in the status bar without failing the save.
+pub fn open_file(app: &mut PhotocraftApp, path: &str) {
+    let Some(open_url) = app.services.open_url.as_ref() else { return };
+    if let Err(e) = open_url(path) {
+        app.ui.status = e;
+    }
 }
 
 #[cfg(test)]

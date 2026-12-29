@@ -62,7 +62,7 @@ against the files.
 |---|---|---|---|---|---|---|
 | Inter 4.001 (Regular, Medium, SemiBold) | https://github.com/rsms/inter | OFL-1.1 | Embedded | Ship licence; don't sell font alone; reserved names | VERIFIED; text now in packages | `assets/fonts/OFL-Inter.txt` |
 | JetBrains Mono 2.305 | https://github.com/JetBrains/JetBrainsMono | OFL-1.1 | Embedded | As above | VERIFIED | `assets/fonts/OFL-JetBrainsMono.txt` |
-| Hack Regular, Noto Emoji, Ubuntu Light, emoji-icon-font (egui default fonts) | epaint_default_fonts at storytold/egui 6d518fc | MIT + Bitstream Vera; OFL-1.1; Ubuntu Font Licence 1.0; MIT | Embedded (deflated) by `crates/ui-egui/build.rs` | Ship licences | VERIFIED; **were missing from ATTRIBUTION/NOTICE** (FIXED) | crate `fonts/*.txt` |
+| Hack Regular, Noto Emoji, Ubuntu Light, emoji-icon-font (egui default fonts) | epaint_default_fonts at storytold/egui 6d518fc | MIT + Bitstream Vera; OFL-1.1; Ubuntu Font Licence 1.0; MIT | Embedded (deflated) by `crates/ui-base/build.rs` | Ship licences | VERIFIED; **were missing from ATTRIBUTION/NOTICE** (FIXED) | crate `fonts/*.txt` |
 | craft-fonts (BIZ UD, Shippori) | storytold/craft-fonts | OFL-1.1 | **Not** in ShotoPhopEX builds | — | VERIFIED absent | binary strings; workflow |
 | Lucide icons (and Feather-derived) | https://github.com/lucide-icons/lucide | ISC (+ MIT for Feather) | Embedded | Keep notice | VERIFIED | `assets/icons/LICENSE-lucide.txt` |
 | Magnetic Lasso icon (Noun Project, Lil' Seal) | thenounproject.com | CC BY 3.0 | Embedded | **Attribution** (title, author, source, licence) | VERIFIED; attribution reproduced in `THIRD_PARTY_NOTICES.txt` | `assets/icons/LICENSE-noun-magnetic-lasso.txt` |
@@ -71,7 +71,7 @@ against the files.
 | libfacedetection weights + network | https://github.com/ShiqiYu/libfacedetection | BSD-3-Clause | Embedded | Reproduce notice | VERIFIED | `crates/algo/data/LICENSE-libfacedetection.txt` |
 | X11 colour names | X.Org | MIT (X.Org) | Embedded | Keep notice | VERIFIED | `ATTRIBUTION.md` |
 | Solarized palette | Ethan Schoonover | MIT | Embedded values | Keep notice | VERIFIED | `crates/ui-egui/src/LICENSE-solarized.txt` |
-| UI translations (craft-i18n catalogs plus ShotoPhopEX rows) | PhotoCraft contributors and ShotoPhopEX (some AI-assisted) | MIT OR Apache-2.0 | Embedded | As project | VERIFIED | `crates/ui-egui/src/i18n/shotophopex/LICENSE-translations.txt` |
+| UI translations (craft-i18n catalogs plus ShotoPhopEX rows) | PhotoCraft contributors and ShotoPhopEX (some AI-assisted) | MIT OR Apache-2.0 | Embedded | As project | VERIFIED | `crates/ui-base/src/i18n/shotophopex/LICENSE-translations.txt` |
 | Synthetic ICC profile, LUTs | PhotoCraft contributors | CC0-1.0 | Embedded | None | VERIFIED | `ATTRIBUTION.md` |
 | ShotoPhopEX "Sp" icon | Cody Chu | MIT OR Apache-2.0 | Embedded; installers | — | VERIFIED licence; U-14 trademark question | `assets/app-icon/LICENSE.txt` |
 | README screenshots (public-domain artworks) | Wikimedia Commons | Public domain | Repository only | None | VERIFIED | `docs/images/SOURCES.md` |

@@ -392,12 +392,12 @@ pub(super) fn fold_expand_stages(doc: &mut Document, first: &[LayerId], made: &M
     let Some(mut under) = first.first().and_then(|id| shown(doc, id)) else { return Ok(()) };
     for id in first.iter().skip(1) {
         if let Some(l) = shown(doc, id) {
-            under = crate::pixels::merge_down(doc, &under, &l);
+            under = crate::pixels::merge_down(doc, &under, &l)?;
         }
     }
     for (id, ..) in made {
         let Some(top) = shown(doc, id) else { continue };
-        let merged = crate::pixels::merge_down(doc, &under, &top);
+        let merged = crate::pixels::merge_down(doc, &under, &top)?;
         let l = doc.layer_mut(*id).ok_or(EngineError::NoLayer(*id))?;
         l.content = merged.content;
         l.mask = None;

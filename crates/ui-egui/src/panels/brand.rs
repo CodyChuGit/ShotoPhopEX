@@ -67,7 +67,7 @@ pub(crate) fn show_mark(ui: &mut egui::Ui) -> egui::Response {
             let image = move || custom.1.clone();
             Picture::new("", key, &image).show(ui)
         }
-        None => Picture::new("", KEY, &decode).show(ui),
+        None => Picture::new("", KEY, decode).show(ui),
     }
 }
 
