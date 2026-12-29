@@ -162,13 +162,14 @@ mod tests {
 
     #[test]
     fn the_report_follows_whether_the_window_had_shown() {
+        use photocraft_engine::build_info::APP_NAME;
         let closed = report(true, "boom", "vulkan", None, "0.18.0", None);
-        assert_eq!((closed.title, closed.kind), ("PhotoCraft closed unexpectedly", "unexpected-exit"));
+        assert_eq!((closed.title, closed.kind), (format!("{APP_NAME} closed unexpectedly").as_str(), "unexpected-exit"));
         assert_eq!(closed.body, closed_text("boom", "vulkan", None, "0.18.0", None));
         assert_eq!(log_headline(true), "PhotoCraft closed unexpectedly");
 
         let failed = report(false, "boom", "vulkan", None, "0.18.0", None);
-        assert_eq!((failed.title, failed.kind), ("PhotoCraft could not start", "startup-failure"));
+        assert_eq!((failed.title, failed.kind), (format!("{APP_NAME} could not start").as_str(), "startup-failure"));
         assert_eq!(failed.body, text("boom", "vulkan", None, "0.18.0", None));
         assert!(failed.body.contains("could not start"), "{:?}", failed.body);
         assert!(!failed.body.contains("recovery") && !failed.body.contains("closed unexpectedly"), "{:?}", failed.body);

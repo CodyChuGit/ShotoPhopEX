@@ -205,6 +205,7 @@ fn the_classical_tools_go_through_the_model_when_asked_and_fall_back_without_a_s
     let fake = FakeNative::start().unwrap();
     let (mut s, _, _) = session(&fake.url);
     let layers = s.active().unwrap().doc.layers.len();
+    let base = s.active().unwrap().active_layer;
     let r = s.execute("edit.contentAwareFill", json!({"generative": true, "variations": 1})).unwrap();
     assert!(r["layer"].is_number(), "a generative layer: {r}");
     assert_eq!(s.active().unwrap().doc.layers.len(), layers + 1);
@@ -249,6 +250,9 @@ fn the_classical_tools_go_through_the_model_when_asked_and_fall_back_without_a_s
         p.integrations.runtime_path.clear();
         p.integrations.models_path.clear();
     });
+    // On the picture's own layer: the kept object's layer is see-through around the hole, and
+    // Content-Aware Fill refuses a layer with nothing to sample (0.25).
+    s.execute("layer.select", json!({"layer": base.unwrap().0})).unwrap();
     let n = s.active().unwrap().doc.layers.len();
     let r = s.execute("edit.contentAwareFill", json!({"generative": true, "variations": 1})).unwrap();
     assert!(r.get("filled").is_some() && r.get("runId").is_none(), "the classical fill: {r}");
