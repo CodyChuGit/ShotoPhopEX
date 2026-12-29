@@ -97,7 +97,7 @@ fn counts_typed_past_their_range_keep_the_closest_end_and_alert_once() {
 #[test]
 fn the_memory_field_alerts_past_its_range() {
     let Some(ram) = photocraft_engine::memory::reachable_memory().map(|ram| ram >> 20).filter(|ram| *ram > 96) else { return };
-    let label = "Let PhotoCraft Use";
+    let label = "Let ShotoPhopEX Use";
     let shown = |h: &H| field(h, label).accesskit_node().numeric_value();
     for (typed, end) in [("10", 96), ("999999999", ram)] {
         let mut h = window();

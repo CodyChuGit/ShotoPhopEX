@@ -105,6 +105,9 @@ fn letter(h: &mut AppHarness, key: Key, typed: &str) {
 fn every_edit_submenu_has_a_letter_and_a_opens_transform() {
     let _english = crate::i18n::language_scope(crate::i18n::Lang::EN);
     let mut h = two_layers();
+    // ShotoPhopEX's Edit menu has its generative rows too: a taller window shows it in one column, as upstream's.
+    h.set_size(egui::vec2(1440.0, 1400.0));
+    h.run_steps(2);
     alt(&mut h, Key::E);
     for submenu in ["Paste Special", "Transform", "Purge", "Presets", "Preferences"] {
         assert!(access_key(&h, submenu).is_some(), "Edit › {submenu} has no letter: {:?}", open_rows(&h));

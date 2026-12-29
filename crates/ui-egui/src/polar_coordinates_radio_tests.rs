@@ -23,6 +23,8 @@ fn app() -> H {
         let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), photocraft_engine::Session::new(), crate::Services::default());
         app.background_jobs = false;
         app.run("file.new", json!({"width": 8, "height": 8, "background": "white"})).unwrap();
+        // ShotoPhopEX: the Generate panel has a Mode dropdown of its own; hidden, so only the dialog's controls count.
+        crate::testing::hide_generate(&mut app);
         app
     });
     h.run_steps(3);

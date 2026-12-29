@@ -48,8 +48,8 @@ pub mod malloc_tuning;
 pub mod memory;
 pub mod memory_gate;
 pub mod memory_profile;
-pub mod model_packs;
 pub mod menu_sets;
+pub mod model_packs;
 pub mod new_layer;
 mod param_check;
 pub use param_check::{check_command_parameter_keys, is_incomplete};
@@ -599,9 +599,9 @@ mod reduce_noise_modes_tests;
 #[cfg(test)]
 mod second_keys_zoom_actions_tests;
 #[cfg(test)]
-mod test_fill;
-#[cfg(test)]
 mod sharpen_edges_32_bit_tests;
+#[cfg(test)]
+mod test_fill;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

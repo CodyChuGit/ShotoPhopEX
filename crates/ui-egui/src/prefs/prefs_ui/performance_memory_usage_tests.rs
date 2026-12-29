@@ -12,7 +12,7 @@ use super::super::{apply_window, tests as window_tests};
 use super::{MEMORY_MB, MEMORY_PERCENT, forget_memory_amount, memory_usage_rows};
 use crate::PhotocraftApp;
 
-const AMOUNT: &str = "Let PhotoCraft Use:";
+const AMOUNT: &str = "Let ShotoPhopEX Use:";
 const LESS: &str = "Use Less Memory";
 const MORE: &str = "Use More Memory";
 

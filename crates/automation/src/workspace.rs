@@ -1031,7 +1031,10 @@ fn preferences_may_grant_ambient_paths(id: &str, params: &Value) -> bool {
     if id != "prefs.set" {
         return false;
     }
-    let direct = params.get("path").and_then(Value::as_str).is_some_and(|path| preference_uses_ambient_filesystem(path, params.get("value")) || sets_save_folder(path, params.get("value")));
+    let direct = params
+        .get("path")
+        .and_then(Value::as_str)
+        .is_some_and(|path| preference_uses_ambient_filesystem(path, params.get("value")) || sets_save_folder(path, params.get("value")));
     let batch = params
         .get("values")
         .and_then(Value::as_object)

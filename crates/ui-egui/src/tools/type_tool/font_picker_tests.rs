@@ -312,7 +312,7 @@ fn hiding_a_panel_ends_only_the_font_preview_it_owns() {
             app.run("file.new", json!({"width": 200, "height": 100, "background": "white"})).unwrap();
             app.run("type.create", json!({"text": "Sample", "font": "Inter", "size": 28, "x": 20, "y": 60})).unwrap();
             app.ui.tool = crate::state::Tool::Type;
-            for other in ["color", "swatches", "gradients", "patterns", "layers", "channels", "paths"] {
+            for other in ["color", "swatches", "gradients", "patterns", "layers", "channels", "paths", "generate", "generations"] {
                 let _ = crate::panel_docking::show_panel(&mut app, other, Some(false));
             }
             if open_panel {
@@ -546,7 +546,7 @@ fn targeting_the_mask_ends_the_properties_font_preview() {
         app.run("type.create", json!({"text": "Sample", "font": "Inter", "size": 28, "x": 20, "y": 60})).unwrap();
         app.run("layer.layerMask.revealAll", json!({})).unwrap();
         app.ui.tool = crate::state::Tool::Type;
-        for other in ["color", "swatches", "gradients", "patterns", "layers", "channels", "paths"] {
+        for other in ["color", "swatches", "gradients", "patterns", "layers", "channels", "paths", "generate", "generations"] {
             let _ = crate::panel_docking::show_panel(&mut app, other, Some(false));
         }
         app.sync_views();

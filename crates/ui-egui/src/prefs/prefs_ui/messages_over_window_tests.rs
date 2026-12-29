@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::PhotocraftApp;
 
 const WARNINGS: (&str, &str) = ("Reset All Warning Dialogs", "Show previously dismissed warning dialogs again?");
-const ON_QUIT: (&str, &str) = ("Reset Preferences On Quit", "Are you sure you want to reset preferences when quitting PhotoCraft?");
+const ON_QUIT: (&str, &str) = ("Reset Preferences On Quit", "Are you sure you want to reset preferences when quitting ShotoPhopEX?");
 
 /// The Preferences window as the window system has it.
 #[derive(Default)]

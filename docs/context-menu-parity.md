@@ -66,7 +66,7 @@ Right-click with a Marquee, Lasso, Object Selection or Quick Selection tool, or 
 | Store | Save Selection…; Make Work Path… | `select.saveSelection`; `select.toWorkPath` after a Tolerance dialog |
 | Layer | Layer via Copy; Layer via Cut; New Layer… | `layer.new.layerViaCopy`, `layer.new.layerViaCut`, `layer.new.layer` |
 | Transform | Free Transform; Transform Selection | `edit.freeTransform`, `select.transformSelection` |
-| Fill | Fill…; Stroke…; Content-Aware Fill…; AI Fill… (greyed until its command exists); Delete and Fill Selection | `edit.fill`, `edit.stroke`, `edit.contentAwareFill`, `edit.generativeFill`, `edit.deleteAndFillSelection` |
+| Fill | Fill…; Stroke…; Content-Aware Fill…; Generative Fill… (ShotoPhopEX, in place of upstream's AI Fill…); Delete and Fill Selection | `edit.fill`, `edit.stroke`, `edit.contentAwareFill`, `generate.fill`, `edit.deleteAndFillSelection` |
 | Filter | Last Filter | `filter.lastFilter` |
 | Fade | Fade… | `edit.fade` |
 

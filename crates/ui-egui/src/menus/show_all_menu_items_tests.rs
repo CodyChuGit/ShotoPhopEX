@@ -21,6 +21,8 @@ fn app() -> Result<Box<PhotocraftApp>, String> {
     let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), Default::default());
     app.run("file.new", json!({"width": 64, "height": 48}))?;
     app.session.edit_prefs(|p| p.menus.hidden = HIDDEN.map(String::from).to_vec());
+    // ShotoPhopEX: the Generate panel has an Edit page of its own; hidden, so "Edit" names the menu title alone.
+    crate::testing::hide_generate(&mut app);
     Ok(app)
 }
 

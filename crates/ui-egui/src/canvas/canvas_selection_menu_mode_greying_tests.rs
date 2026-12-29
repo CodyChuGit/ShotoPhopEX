@@ -14,7 +14,7 @@ const GREY_IN_BOTH: [&str; 7] = [
     "layer.new.layerViaCut",
     "layer.new.layer",
     "edit.contentAwareFill",
-    "edit.generativeFill",
+    "generate.fill",
     "filter.lastFilter",
 ];
 
@@ -89,12 +89,11 @@ fn marquee_and_lasso_grey_the_measured_rows_in_indexed_and_bitmap() {
     }
 }
 
-/// AI Fill… has no command yet (#41), so its row is greyed in every mode: the mode rule is checked
-/// on its own, so that it holds once the command exists.
+/// ShotoPhopEX: Generative Fill… (in place of upstream's AI Fill…) follows the same mode rule.
 #[test]
 fn the_mode_rule_greys_ai_fill_in_indexed_and_bitmap_only() {
     for (mode, greyed) in [(ColorMode::Indexed, true), (ColorMode::Bitmap, true), (ColorMode::Rgb, false), (ColorMode::Grayscale, false)] {
-        assert_eq!(super::selection_menu_mode_blocks(mode, "edit.generativeFill"), greyed, "{mode:?}");
+        assert_eq!(super::selection_menu_mode_blocks(mode, "generate.fill"), greyed, "{mode:?}");
     }
 }
 

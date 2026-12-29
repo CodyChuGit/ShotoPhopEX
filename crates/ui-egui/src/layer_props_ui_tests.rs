@@ -14,6 +14,8 @@ fn app() -> Harness<'static, Box<PhotocraftApp>> {
         let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), photocraft_engine::Session::new(), crate::Services::default());
         app.run("file.new", json!({"width": 64, "height": 64, "background": "white"})).unwrap();
         app.run("layer.new.layer", json!({})).unwrap();
+        // ShotoPhopEX: the expanded Generate group pushes the Layers panel's controls down; hidden, as upstream lays out.
+        crate::testing::hide_generate(&mut app);
         app
     });
     h.run_steps(6);

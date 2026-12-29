@@ -47,8 +47,16 @@ pub fn text(error: &str, renderer: &str, note: Option<&str>, version: &str, log:
 /// was lost, so the wording stays conditional.
 pub fn closed_text(error: &str, renderer: &str, note: Option<&str>, version: &str, log: Option<&Path>) -> String {
     body(
-        &format!("{} closed unexpectedly. Documents with unsaved changes may be offered for recovery at the next start.", photocraft_engine::build_info::APP_NAME),
-        error, renderer, note, version, log)
+        &format!(
+            "{} closed unexpectedly. Documents with unsaved changes may be offered for recovery at the next start.",
+            photocraft_engine::build_info::APP_NAME
+        ),
+        error,
+        renderer,
+        note,
+        version,
+        log,
+    )
 }
 
 fn body(headline: &str, error: &str, renderer: &str, note: Option<&str>, version: &str, log: Option<&Path>) -> String {

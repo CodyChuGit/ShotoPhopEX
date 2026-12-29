@@ -29,7 +29,11 @@ pub(crate) fn harness(s: Session) -> H {
         PhotocraftApp::with_context(cc.egui_ctx.clone(), s, crate::Services::default())
     });
     let ctx = h.ctx.clone();
-    let (r, _) = crate::control::ControlRequest::new("ui.set", json!({"dock": {"collapsed": ["color", "properties", "history", "navigator"]}}));
+    // ShotoPhopEX: the Generate group is expanded in the default workspace too; collapsed, so the Layers rows show.
+    let (r, _) = crate::control::ControlRequest::new(
+        "ui.set",
+        json!({"dock": {"collapsed": ["color", "properties", "history", "navigator", "generate", "generations"]}}),
+    );
     crate::control::handle(h.state_mut(), &ctx, &r);
     h.run_steps(8);
     h

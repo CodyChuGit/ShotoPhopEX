@@ -36,6 +36,8 @@ fn harness(lang: &str, text: &str) -> Harness<'static, Box<PhotocraftApp>> {
         app.run("file.new", json!({"width": 200, "height": 100})).unwrap();
         app.run("type.create", json!({"text": text, "font": START_FAMILY, "size": 18})).unwrap();
         app.ui.tool = crate::state::Tool::Type;
+        // ShotoPhopEX: the Generate group adds a tab strip to the right column; hidden, as upstream lays out.
+        crate::testing::hide_generate(&mut app);
         app.sync_views();
         app
     });

@@ -57,8 +57,8 @@ fn the_groups_stand_as_in_the_reference_application() {
         assert!(frame.contains_rect(rect), "{label} {rect:?} is in its box {frame:?}");
         rect
     };
-    inside(Role::SpinButton, "Let PhotoCraft Use:", memory);
-    inside(Role::Slider, "Let PhotoCraft Use:", memory);
+    inside(Role::SpinButton, "Let ShotoPhopEX Use:", memory);
+    inside(Role::Slider, "Let ShotoPhopEX Use:", memory);
     inside(Role::CheckBox, USE_GRAPHICS, graphics);
     inside(Role::Button, "Advanced Settings…", graphics);
     let button = inside(Role::Button, "Huge Pixel Dimensions", history);
@@ -231,7 +231,7 @@ fn the_popup_sliders_run_over_the_whole_range() {
             click(&mut h, Role::Button, &format!("{label} slider"));
             let track = h
                 .query_all_by_role(Role::Slider)
-                .find(|n| n.accesskit_node().label().as_deref() != Some("Let PhotoCraft Use:"))
+                .find(|n| n.accesskit_node().label().as_deref() != Some("Let ShotoPhopEX Use:"))
                 .expect("the popup slider")
                 .rect();
             let (from, to) = (track.center(), egui::pos2(if at_end { track.right() + 20.0 } else { track.left() - 20.0 }, track.center().y));
@@ -256,8 +256,8 @@ fn the_popup_sliders_run_over_the_whole_range() {
 #[test]
 fn search_finds_every_setting_under_its_label() {
     for (query, role, label) in [
-        ("Memory Usage", Role::SpinButton, "Let PhotoCraft Use:"),
-        ("Available RAM", Role::SpinButton, "Let PhotoCraft Use:"),
+        ("Memory Usage", Role::SpinButton, "Let ShotoPhopEX Use:"),
+        ("Available RAM", Role::SpinButton, "Let ShotoPhopEX Use:"),
         ("Graphics Processor", Role::CheckBox, USE_GRAPHICS),
         ("GPU Backend", Role::Button, "Advanced Settings…"),
         ("Advanced Settings", Role::Button, "Advanced Settings…"),

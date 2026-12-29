@@ -135,5 +135,5 @@ fn a_position_and_other_dialogs_keep_their_sentence() {
     let (mut h, _) = open("filter.stylize.extrude", false);
     type_into(&mut h, "Size", "999");
     let [(title, message)] = &alerts(&h)[..] else { panic!("{:?}", alerts(&h)) };
-    assert!(title == "PhotoCraft" && message.contains("2 px and 255 px"), "{title}: {message}");
+    assert!(title == photocraft_engine::build_info::APP_NAME && message.contains("2 px and 255 px"), "{title}: {message}");
 }

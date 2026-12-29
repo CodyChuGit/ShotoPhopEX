@@ -54,6 +54,9 @@ fn list_order(h: &H) -> Vec<String> {
         })
         .collect();
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // ShotoPhopEX: separators of other lists on screen (below the open one) are not this list's.
+    let last = rows.iter().rposition(|(_, label)| label != "―").map_or(0, |at| at + 1);
+    rows.truncate(last);
     rows.into_iter().map(|(_, label)| label).collect()
 }
 

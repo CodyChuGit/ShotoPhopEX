@@ -27,9 +27,9 @@ fn marquee_and_lasso_menus_drop_distort_and_list_delete_and_fill_after_the_fills
             for fill in ["edit.fill", "edit.stroke", "edit.contentAwareFill"] {
                 assert!(index(fill) < delete_and_fill, "{tool:?} {place}: Delete and Fill Selection comes after {fill}");
             }
-            let ai_fill = index("edit.generativeFill");
-            assert_eq!(ai_fill, index("edit.contentAwareFill") + 1, "{tool:?} {place}: AI Fill directly after Content-Aware Fill");
-            assert_eq!(delete_and_fill, ai_fill + 1, "{tool:?} {place}: Delete and Fill Selection directly after AI Fill");
+            let ai_fill = index("generate.fill");
+            assert_eq!(ai_fill, index("edit.contentAwareFill") + 1, "{tool:?} {place}: Generative Fill directly after Content-Aware Fill");
+            assert_eq!(delete_and_fill, ai_fill + 1, "{tool:?} {place}: Delete and Fill Selection directly after Generative Fill");
             assert!(index("select.transformSelection") < index("edit.fill"), "{tool:?} {place}: the fills follow Transform Selection");
         }
     }

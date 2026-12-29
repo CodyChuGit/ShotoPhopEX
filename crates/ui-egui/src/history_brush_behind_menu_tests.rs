@@ -80,6 +80,9 @@ fn a_first_history_brush_does_not_inherit_the_brushs_behind() {
 #[test]
 fn the_options_bar_mode_dropdown_greys_behind_on_the_background_only() {
     let mut h = crate::options_bar_mode_wheel_tests::harness(Tool::HistoryBrush);
+    // ShotoPhopEX: the Generate panel has a Mode dropdown of its own; this test means the options bar's.
+    crate::testing::hide_generate(h.state_mut());
+    h.run_steps(2);
     h.get_by_role_and_label(Role::ComboBox, "Mode").click();
     h.run_steps(2);
     assert!(h.get_by_label("Behind").accesskit_node().is_disabled(), "greyed on the Background");

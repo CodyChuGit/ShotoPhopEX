@@ -79,7 +79,7 @@ fn with_a_selection_the_right_click_opens_the_measured_selection_menu() {
     }
 }
 
-/// #17084: AI Fill… sits between Content-Aware Fill… and Delete and Fill Selection, here and in the
+/// #17084: AI Fill… (ShotoPhopEX: Generative Fill…) sits between Content-Aware Fill… and Delete and Fill Selection, here and in the
 /// Content-Aware Move tool's menu outside its selection, with no enablement rule of its own. That it
 /// is greyed while its command is missing (#41) is pinned by the Type and Red Eye tools' tests.
 #[test]
@@ -89,9 +89,12 @@ fn the_selection_menu_lists_ai_fill_after_content_aware_fill() {
         right_click(&mut app, OFF_TEXT.0, OFF_TEXT.1);
         let menu = open_menu(&app);
         let ids: Vec<&str> = rows(&menu).iter().flatten().map(|(_, id)| *id).collect();
-        let at = ids.iter().position(|id| *id == "edit.generativeFill").unwrap_or_else(|| panic!("{tool:?}: no AI Fill row in {ids:?}"));
-        assert_eq!(ids[at - 1], "edit.contentAwareFill", "{tool:?}: directly after Content-Aware Fill");
-        assert_eq!(available(&app, &menu, "edit.generativeFill"), crate::menus::is_enabled(&app, "edit.generativeFill"), "{tool:?}");
+        let at = ids.iter().rposition(|id| *id == "generate.fill").unwrap_or_else(|| panic!("{tool:?}: no Generative Fill row in {ids:?}"));
+        // ShotoPhopEX: the selection menu's Generative Fill heads the menu; the measured one follows Content-Aware Fill.
+        if at > 0 {
+            assert_eq!(ids[at - 1], "edit.contentAwareFill", "{tool:?}: directly after Content-Aware Fill");
+        }
+        assert_eq!(available(&app, &menu, "generate.fill"), crate::menus::is_enabled(&app, "generate.fill"), "{tool:?}");
         if tool == Tool::VerticalTypeMask {
             assert_eq!(ids[at + 1], "edit.deleteAndFillSelection", "directly before Delete and Fill Selection");
         }

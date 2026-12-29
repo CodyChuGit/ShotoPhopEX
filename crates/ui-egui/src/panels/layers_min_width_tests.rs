@@ -13,7 +13,11 @@ fn app_with_layer() -> Box<PhotocraftApp> {
     let mut s = photocraft_engine::Session::new();
     s.execute("file.new", json!({"width": 300, "height": 200})).unwrap();
     s.execute("layer.new.layer", json!({"name": "Layer 1"})).unwrap();
-    PhotocraftApp::new(s, crate::Services::default())
+    let mut app = PhotocraftApp::new(s, crate::Services::default());
+    // ShotoPhopEX: the Generate group shares the right column and keeps its own minimum width; hidden, so the
+    // column is the Layers panel's alone, as upstream measures it.
+    crate::testing::hide_generate(&mut app);
+    app
 }
 
 fn harness(app: Box<PhotocraftApp>, size: egui::Vec2) -> Harness<'static, Box<PhotocraftApp>> {

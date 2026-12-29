@@ -59,7 +59,7 @@ fn a_file_of_an_unknown_type_shows_one_alert_and_changes_nothing() {
         let mut app = app_picking(vec![picked(&file)]);
         let before = state(&app);
         pick(&mut app, COMMAND);
-        let wanted = format!("PhotoCraft cannot read \"{name}\" as footage.");
+        let wanted = format!("ShotoPhopEX cannot read \"{name}\" as footage.");
         assert_eq!(alerts(&app), [wanted.as_str()]);
         assert_eq!(app.ui.status, wanted);
         assert!(app.ui.status_error);
@@ -79,7 +79,7 @@ fn the_alert_closes_with_its_only_button() {
         .with_context(app.ctx().clone())
         .build_ui_state(|ui, app| crate::dialogs::run(app, ui), app);
     h.run_steps(3);
-    assert!(h.query_by_label("PhotoCraft cannot read \"bad.mp4\" as footage.").is_some());
+    assert!(h.query_by_label("ShotoPhopEX cannot read \"bad.mp4\" as footage.").is_some());
     assert!(h.query_by_label("Cancel").is_none());
     h.get_by_label("OK").click();
     h.run_steps(3);
@@ -98,7 +98,7 @@ fn other_read_errors_keep_their_reason_without_the_path() {
         pick(&mut app, COMMAND);
         let shown = alerts(&app);
         let [message] = shown.as_slice() else { panic!("{name}: one alert, not {shown:?}") };
-        let reason = message.strip_prefix(&format!("PhotoCraft cannot read \"{name}\" as footage: ")).expect(message);
+        let reason = message.strip_prefix(&format!("ShotoPhopEX cannot read \"{name}\" as footage: ")).expect(message);
         assert!(!reason.is_empty() && !reason.contains(name) && !reason.contains('`'), "{reason}");
         assert_eq!(state(&app), before);
     }
@@ -132,7 +132,7 @@ fn refused_with_the_mask_open(path: &Path) {
     pick(&mut app, COMMAND);
     let name = path.file_name().unwrap().to_string_lossy();
     let shown = alerts(&app);
-    assert!(matches!(shown.as_slice(), [message] if message.starts_with(&format!("PhotoCraft cannot read \"{name}\" as footage: "))), "{shown:?}");
+    assert!(matches!(shown.as_slice(), [message] if message.starts_with(&format!("ShotoPhopEX cannot read \"{name}\" as footage: "))), "{shown:?}");
     assert_eq!(mask_text(&app).as_deref(), Some(""), "{name}: the mask stays open");
     assert_eq!(state(&app), before, "{name}");
 }
@@ -196,7 +196,7 @@ fn a_reason_that_names_the_file_in_its_sentence_loses_the_path_too() {
         (EngineError::BadParams { cmd: COMMAND.into(), msg: "the canvas is too large to flatten".into() }, "the canvas is too large to flatten"),
     ] {
         let message = app.footage_read_failed(path, &error);
-        assert!(message.starts_with(&format!("PhotoCraft cannot read \"big.psd\" as footage: {reason}")), "{message}");
+        assert!(message.starts_with(&format!("ShotoPhopEX cannot read \"big.psd\" as footage: {reason}")), "{message}");
         assert_eq!(message.matches("big.psd").count(), 1, "{message}");
     }
 }

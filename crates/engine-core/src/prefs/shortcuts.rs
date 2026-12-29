@@ -410,8 +410,28 @@ fn is_function_key(key: &str) -> bool {
 /// and commands outside the menus (Tab, D, X, the bracket keys) keep any key.
 pub fn is_menu_command(id: &str) -> bool {
     MENU_ONLY_COMMANDS.contains(&id)
+        || SHOTOPHOPEX_MENU_COMMANDS.contains(&id)
         || bindable_items().any(|(b, _, menu, _, kind)| b == id && kind == BindKind::Command && menu.first().is_some_and(|top| *top != "Tools"))
 }
+
+/// ShotoPhopEX: the native generative commands the menu catalog files under Edit and Layer › Matting, whose engine
+/// definitions have no menu path, so they take the menu key rule the dialog gives their rows.
+const SHOTOPHOPEX_MENU_COMMANDS: [&str; 14] = [
+    "generate.fill",
+    "generate.image",
+    "generate.expand",
+    "generate.edit",
+    "generate.similar",
+    "generate.removeBackground",
+    "generate.splitLayers",
+    "generate.clownPass",
+    "generate.angles",
+    "generate.characterSheet",
+    "generate.upscale",
+    "generate.upscaleFast",
+    "generate.free",
+    "layer.matting.keyGreenScreen",
+];
 
 /// Commands the menu bar lists (Layer › Vector Mask, Layer › Rasterize › Vector Mask and Shape, Layer › Combine Shapes,
 /// Select › Convert to Shape, Window › Workspace) whose engine definition has no menu path, or that are not bindable

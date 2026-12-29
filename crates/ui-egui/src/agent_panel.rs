@@ -173,7 +173,7 @@ impl AgentTools for Document<'_> {
 
 /// The open document as the agent is told about it.
 fn summary(session: &photocraft_engine::Session) -> String {
-    let Some(st) = session.active() else { return "No document is open in PhotoCraft.".into() };
+    let Some(st) = session.active() else { return format!("No document is open in {}.", photocraft_engine::build_info::APP_NAME) };
     let doc = &st.doc;
     let mut lines = vec![format!(
         "Active document: \"{}\", {} x {} px, {} layers (document {} of {}).",
@@ -240,7 +240,7 @@ impl AgentContext for Context {
     }
 
     fn app_name(&self) -> &str {
-        "PhotoCraft"
+        photocraft_engine::build_info::APP_NAME
     }
 
     fn instructions(&self) -> String {
@@ -250,7 +250,7 @@ impl AgentContext for Context {
          command_batch, and check them with render_preview. Files open from and save to the agent folders only \
          (agent_folders names them). Each change is a step in PhotoCraft's history, which the person can undo. \
          Answer briefly and say what you changed."
-            .into()
+            .replace(photocraft_engine::build_info::UPSTREAM_NAME, photocraft_engine::build_info::APP_NAME)
     }
 
     fn mcp_instructions(&self) -> Option<String> {

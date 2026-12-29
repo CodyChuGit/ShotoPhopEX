@@ -29,6 +29,8 @@ fn a_ctrl_shift_wheel_pages_the_document_sideways_and_with_wheel_zoom_steps_the_
     app.session.edit_prefs(|prefs| {
         prefs.tools.overscroll = true;
         prefs.general.animated_zoom = false;
+        // ShotoPhopEX zooms with the plain wheel by default; this test means upstream's (and Photoshop's) scrolling wheel.
+        prefs.general.zoom_with_scroll_wheel = false;
     });
     app.sync_views();
     let ctx = app.ctx().clone();

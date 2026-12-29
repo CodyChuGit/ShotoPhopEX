@@ -110,6 +110,8 @@ fn the_wheel_and_the_scroll_bars_reach_the_image_strip_with_overscroll_off() {
     app.session.edit_prefs(|prefs| {
         prefs.tools.overscroll = false;
         prefs.general.animated_zoom = false;
+        // ShotoPhopEX zooms with the plain wheel by default; this test means upstream's (and Photoshop's) scrolling wheel.
+        prefs.general.zoom_with_scroll_wheel = false;
     });
     app.sync_views();
     let ctx = app.ctx().clone();

@@ -17,6 +17,8 @@ fn app(url: &str) -> Box<PhotocraftApp> {
         p.integrations.allow_research_models = false;
     });
     a.ui.tool = Tool::ObjectSelection;
+    // The selection's contextual task bar would sit under some of the clicks below.
+    a.ui.panels.context_task_bar = false;
     // The new, empty layer is active: the classical rectangle wants pixels under it.
     a.ui.tool_options.sample_all.object_selection = true;
     a.sync_views();
@@ -70,9 +72,9 @@ fn a_drag_is_a_box_prompt_and_ctrl_clicks_refine_the_last_object() {
     // Another edit in between ends the refinement: the next click is a new object.
     a.run("select.rect", json!({"x": 0, "y": 0, "width": 5, "height": 5})).unwrap();
     click(&mut a, 50.0, 30.0, none);
-    let (_, p) = last_params(&a);
+    let (id, p) = last_params(&a);
     assert!(p.get("negativePoints").is_none());
-    assert_eq!(p["points"], json!([[50.0, 30.0]]));
+    assert_eq!(p["points"], json!([[50.0, 30.0]]), "{id}: {p}");
     // Back in New mode: ⇧-click adds a new object, ⌥-click subtracts one, fresh detections.
     a.ui.tool_options.object_refine = false;
     click(&mut a, 70.0, 30.0, egui::Modifiers::SHIFT);

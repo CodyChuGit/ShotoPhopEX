@@ -14,7 +14,7 @@ use crate::PhotocraftApp;
 type H = Harness<'static, Box<PhotocraftApp>>;
 
 const TITLE: &str = "Scratch Disk Preferences";
-const HINT: &str = "You can also change your scratch disks by holding control-alt when launching PhotoCraft.";
+const HINT: &str = "You can also change your scratch disks by holding control-alt when launching ShotoPhopEX.";
 
 /// A launch with two stored scratch folders. `held` is what the desktop app read of the keys. The flag turns true once
 /// crash recovery ran.

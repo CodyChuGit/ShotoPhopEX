@@ -61,7 +61,7 @@ fn history_brush_mode_menu_switches_with_the_document_without_changing_the_brush
 fn a_retained_history_brush_mode_is_refused_on_the_canvas_press() {
     for mode in [ColorMode::Indexed, ColorMode::Bitmap] {
         let mut h = harness(Tool::HistoryBrush);
-        h.get_by_role_and_label(Role::ComboBox, "Mode").click();
+        bar_mode(&h).click();
         h.run_steps(2);
         h.get_by_label("Multiply").click();
         h.run_steps(3);
@@ -99,7 +99,7 @@ fn a_retained_history_brush_mode_is_refused_on_the_canvas_press() {
         assert_eq!((app.session.journal.len(), app.last_stroke_end), (journal, endpoint));
         assert_eq!(app.session.tools.brush.mode, BlendMode::Multiply);
 
-        h.get_by_role_and_label(Role::ComboBox, "Mode").click();
+        bar_mode(&h).click();
         h.run_steps(2);
         h.get_by_label("Threshold").click();
         h.run_steps(3);

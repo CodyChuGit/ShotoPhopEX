@@ -1199,6 +1199,15 @@ pub(crate) mod testing {
 
     use crate::Services;
 
+    /// ShotoPhopEX: hides the Generate group (Generate and Generations), which the default workspace shows expanded in
+    /// the right column, for upstream tests that measure that column, query its labels or count its rows as upstream
+    /// lays them out.
+    pub(crate) fn hide_generate(app: &mut crate::PhotocraftApp) {
+        for panel in ["generate", "generations"] {
+            let _ = crate::panel_docking::show_panel(app, panel, Some(false));
+        }
+    }
+
     /// The folder of the scratch settings store; its file lives in `files`.
     const DIR: &str = "/memory/photocraft";
 
